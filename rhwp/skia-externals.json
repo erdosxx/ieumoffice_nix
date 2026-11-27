@@ -13,20 +13,20 @@
   },
   "expat": {
     "url": "https://chromium.googlesource.com/external/github.com/libexpat/libexpat.git",
-    "rev": "a76b1174c1ea52abb639a4c69d52b630a8a106a2",
-    "sha256": "1k79irbhqxw5d1rr4rsxkl5hz3c3cryphvqrb61kakjsa4fpa52i",
+    "rev": "a70841d9ffa64ddde29ab824ed6305035ebe4c47",
+    "sha256": "09q07hikalp695jmi8gfd4mvyy0zcmxypvmy7047xvs8qzdzwz7n",
     "fetchSubmodules": false
   },
   "freetype": {
     "url": "https://chromium.googlesource.com/chromium/src/third_party/freetype2.git",
-    "rev": "891f904e2e7b4289f615598cd4b69832f87d2f3a",
-    "sha256": "133kh4slz06bd9wik51bi2g0xdazfv10fca9ad108i7lycvn9q8c",
+    "rev": "37515cf56ba3349656049edbed89ffc6f6466f2d",
+    "sha256": "0pmplc73p4n1j0bn96arc183365bi3cdybr4yffcwqlqp7mrpj9i",
     "fetchSubmodules": false
   },
   "harfbuzz": {
     "url": "https://chromium.googlesource.com/external/github.com/harfbuzz/harfbuzz.git",
-    "rev": "f5efbbef3841bdcdc6427bde7c2971f62ac8c8f1",
-    "sha256": "0pg5macq3gywp1f13971rina0w7m6wc4hfxbzp1zcrv8cmph4i61",
+    "rev": "12ee77ee00514c442bcd28f9aa9d56b708c37382",
+    "sha256": "0d18lg9ckn63zj2vnnlahmajlwbrv5wd3ccr2pdski2w1988mxac",
     "fetchSubmodules": false
   },
   "icu": {
@@ -49,8 +49,8 @@
   },
   "libwebp": {
     "url": "https://chromium.googlesource.com/webm/libwebp.git",
-    "rev": "b43b2caa710c0c997c066cb32c7fea1391fad70a",
-    "sha256": "0d3333zckffm6grd78vyz4v8nddrk76xs0ka1x4w3ivbi77h3ai9",
+    "rev": "68dd1c3040d500f56fe7ffb754b1813fb64b5887",
+    "sha256": "15q8zly7d9nllf5k36sq4jsl2javia6s47pv7hv7a8kh5jx7hmfv",
     "fetchSubmodules": false
   },
   "vulkanmemoryallocator": {

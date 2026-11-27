@@ -15,13 +15,13 @@
 }:
 
 let
-  # skia-bindings 0.156.0: [package.metadata] skia = "m156.5"
-  tag = "m156.5";
+  # skia-bindings 0.157.0: [package.metadata] skia = "m157.2"
+  tag = "m157.2";
   repo = fetchFromGitHub {
     owner = "rust-skia";
     repo = "skia";
     inherit tag;
-    hash = "sha256-ahqSduR4sCkcEmoo++PpxfcH0SZH4o6k/n8ZZmB1aA0=";
+    hash = "sha256-L2kQNj+8A5S1ALHV/R0oD7H1QyHtb1APRTwymo7ndFQ=";
   };
   # third-party sources from skia/DEPS
   externals = linkFarm "skia-externals" (

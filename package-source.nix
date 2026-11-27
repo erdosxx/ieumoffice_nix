@@ -68,24 +68,24 @@ assert
   ];
 
 let
-  # v0.13.0 + 33 commits (main, 2026-11-19)
-  version = "0.13.0-unstable-2026-11-19";
-  rev = "18cfc7150a2028487a2ae669a324d02bae93570a";
+  # v0.13.3 + 197 commits (main, 2026-11-27)
+  version = "0.13.3-unstable-2026-11-27";
+  rev = "3472893f708bdde0b1b57912534d0749b019c302";
   electron = electron_43;
 
   src = fetchFromGitHub {
     owner = "pblsketch";
     repo = "ieumoffice";
     inherit rev;
-    hash = "sha256-qein2Pj9EHNfFy2Y0YOsThBl3ueafIUfFWSEDg+d3Vo=";
+    hash = "sha256-ALtonr72GDc2sjYkhOsK7j0X84/ZEu5wVvVyHnAR4Q8=";
   };
 
   # --- pinned inputs (must match the upstream tree at `version`) -----------
   # vendor/rhwp-core/package.json -> rhwp.tag / rhwp.commit
-  rhwpTag = "v0.9.0";
+  rhwpTag = "v0.9.1";
   rhwpStudio = fetchgit {
     url = "https://github.com/edwardkim/rhwp.git";
-    rev = "c9095c5f67632e6721e800ccc7fb43ea49d26682";
+    rev = "981ce66b4183b13c1a3b5907e04a8969c8c42034";
     # SPARSE_PATTERNS in apps/hwp/scripts/build-studio.mjs (skips GBs of samples)
     sparseCheckout = [
       "/LICENSE"
@@ -101,7 +101,7 @@ let
       "/src/renderer/square_gradient.sksl"
     ];
     nonConeMode = true;
-    hash = "sha256-TRY9nSo5dQLZ8jKRH6obVIxMS+e4EP+LG770sFCOjIc=";
+    hash = "sha256-klL83VvNu6NJocBx0IWE+uriCsZoMMAzt82DD+NGd7U=";
   };
 
   # apps/hwp/scripts/hanja-dict.mjs -> HANJA_COMMIT
@@ -134,6 +134,16 @@ let
     doCheck = false;
   };
 
+  # text/thumbnail extraction sidecar (packages/file-parse, `npm run native:build`),
+  # shipped as resources/native/ieum-parse-sidecar
+  parse-sidecar = rustPlatform.buildRustPackage {
+    pname = "ieumoffice-parse-sidecar";
+    inherit version src;
+    sourceRoot = "${src.name}/packages/file-parse/native/parse-sidecar";
+    cargoHash = "sha256-n/J1cXsv0O8Uk+VEQKe9divBNNTJhqRepN4T/mClmhw=";
+    doCheck = false;
+  };
+
   # libraries Electron/Chromium dlopen at run time
   runtimeLibs = [
     libGL
@@ -152,7 +162,7 @@ let
     inherit version src;
 
     nodejs = nodejs_22;
-    npmDepsHash = "sha256-LNDoFFvqf1Uq7K3XBYlR1Eh+N5G8mCIvtON6Bus9yyw=";
+    npmDepsHash = "sha256-Nm9n1ZsazpH5uq/WfZz8tPSBEdqhA4lFzpLDF7paXOE=";
     makeCacheWritable = true;
 
     env = {
@@ -176,7 +186,9 @@ let
           substituteInPlace package.json \
             --replace-fail '"postinstall": "install-electron",' ""
 
-          # the sidecar is built by the xlsx-sidecar derivation
+          # the sidecars are built by the xlsx-sidecar / parse-sidecar derivations
+          substituteInPlace package.json \
+            --replace-fail '"build:all": "npm run native:build -w @genoffice/file-parse && ' '"build:all": "'
           substituteInPlace apps/sheets/package.json \
             --replace-fail '"build": "npm run native:build && electron-vite build"' '"build": "electron-vite build"'
 
@@ -223,6 +235,8 @@ let
 
       mkdir -p apps/sheets/native/xlsx-engine/target/release
       cp ${xlsx-sidecar}/bin/xlsx-sidecar apps/sheets/native/xlsx-engine/target/release/
+      mkdir -p packages/file-parse/native/parse-sidecar/target/release
+      cp ${parse-sidecar}/bin/ieum-parse-sidecar packages/file-parse/native/parse-sidecar/target/release/
 
       mkdir -p vendor/drawio/.cache/${drawioVersion}
       cp ${drawWar} vendor/drawio/.cache/${drawioVersion}/draw.war
@@ -301,6 +315,7 @@ let
         rhwpCore
         rhwpCli
         xlsx-sidecar
+        parse-sidecar
         rhwpStudio
         hanja
         drawWar

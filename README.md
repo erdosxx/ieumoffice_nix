@@ -17,9 +17,9 @@ nix run github:erdosxx/ieumoffice_nix#ieumoffice-bin     # from the release .deb
 
 | Package | Upstream |
 | --- | --- |
-| `ieumoffice` (source) | `main` at [`18cfc71`](https://github.com/pblsketch/ieumoffice/commit/18cfc7150a2028487a2ae669a324d02bae93570a) (v0.13.0 + 33 commits), version `0.13.0-unstable-2026-11-19` |
-| `ieumoffice-bin` (deb) | release [v0.13.0](https://github.com/pblsketch/ieumoffice/releases/tag/v0.13.0) |
-| `rhwp-core`, `rhwp-cli` | rhwp 0.9.0 + the source build's `vendor/rhwp-core` patches (41, `0.9.0-ieum.34`) |
+| `ieumoffice` (source) | `main` at [`3472893`](https://github.com/pblsketch/ieumoffice/commit/3472893f708bdde0b1b57912534d0749b019c302) (v0.13.3 + 197 commits), version `0.13.3-unstable-2026-11-27` |
+| `ieumoffice-bin` (deb) | release [v0.13.3](https://github.com/pblsketch/ieumoffice/releases/tag/v0.13.3) |
+| `rhwp-core`, `rhwp-cli` | rhwp 0.9.1 + the source build's `vendor/rhwp-core` patches (41, `0.9.1-ieum.38`) |
 
 ## Outputs
 
@@ -70,8 +70,14 @@ inputs.ieumoffice.packages.${system}.default.override { uiLanguage = "ko"; }
 
 ## How the source build works (`package-source.nix`)
 
-- `xlsx-sidecar` (Rust, `apps/sheets/native/xlsx-engine`) is built with
-  `rustPlatform.buildRustPackage`.
+- The two Rust sidecars are built with `rustPlatform.buildRustPackage`:
+  `xlsx-sidecar` (`apps/sheets/native/xlsx-engine`) and `parse-sidecar`
+  (`packages/file-parse/native/parse-sidecar`, text and thumbnail extraction,
+  shipped as `resources/native/ieum-parse-sidecar`). Their `native:build`
+  steps are removed from the npm build, and the binaries are placed where
+  electron-builder expects them.
+- The other wasm modules (`hwp5-wasm`, `print-layout`, `whiteboard-engine`)
+  are committed prebuilt upstream and used as is.
 - The npm workspace is installed with `buildNpmPackage` (`npmDepsHash`). The
   root `postinstall` (Electron download) is removed. nixpkgs `electron_43` is
   placed in `node_modules/electron/dist`.
@@ -121,9 +127,11 @@ replaces the shipped one only while `rhwp/patches/` has patches; there are none
 at the moment (upstream took our fix, see below), so both packages run
 IeumOffice's own engine and `rhwp-core` is the same engine rebuilt.
 
-- Source: rhwp 0.9.0 from crates.io. It is byte-identical, file by file, to the
-  tag IeumOffice pins (`c9095c5f`). The vendored PDF backend comes from that tag
-  via a sparse `fetchgit`.
+- Source: rhwp 0.9.1 from crates.io. Its `src/` and `build.rs` are
+  byte-identical, file by file, to the tag IeumOffice pins (`981ce66`).
+  `rhwp/Cargo.lock` is the crate's own lock. No IeumOffice patch touches the
+  vendored PDF backend anymore (0044/0049 were dropped in `0.9.1-ieum.*`), so
+  it comes from crates.io (`rhwp-pdf-import-backend 0.3.78-rhwp.2`) as locked.
 - Patches: IeumOffice's own patches (`vendor/rhwp-core/patches`, in the order of
   its `package.json`), then `rhwp/patches/*.patch` in name order (the
   directory may be absent).
@@ -139,8 +147,8 @@ IeumOffice's own engine and `rhwp-core` is the same engine rebuilt.
   package copies the engine into `vendor/rhwp-core`, and the deb package swaps
   its two `rhwp_bg.wasm` copies.
 - The deb (a release) and the source build (a commit) can carry different
-  `vendor/rhwp-core` patch sets: v0.13.0 ships `0.9.0-ieum.33` (40 patches),
-  `18cfc71` has `0.9.0-ieum.34` (41). Before swapping the deb's engine, check
+  `vendor/rhwp-core` patch sets: v0.13.3 ships `0.9.1-ieum.36`,
+  `3472893` has `0.9.1-ieum.38` (41 patches). Before swapping the deb's engine, check
   that the rebuilt `rhwp.d.ts` matches the deb's engine interface.
 - Rendering with the rebuilt engine without our patches is identical to the
   official build. The only differences in a 48-document comparison were
@@ -170,7 +178,7 @@ nix build .#rhwp-cli          # or: nix profile install .#rhwp-cli
   `export-kitty`. skia-bindings would download rust-skia's prebuilt
   binaries, which the sandbox forbids, so Skia is compiled from source (as in
   nixpkgs' neovide): `rhwp/skia.nix` provides `SKIA_SOURCE_DIR` (rust-skia/skia
-  `m156.5`, the tag skia-bindings 0.156.0 pins, plus the externals from
+  `m157.2`, the tag skia-bindings 0.157.0 pins, plus the externals from
   `rhwp/skia-externals.json`). When skia-bindings is bumped, update the tag
   and the externals (from skia's `DEPS`).
 - `rhwp-cli.override { withSkia = false; }` builds the default features only.
@@ -184,11 +192,12 @@ The overlay provides it as `pkgs.rhwp-cli` (also `ieumoffice.rhwpCli`).
 
 ## Upstream bugs patched here
 
-- **HWP editor freezes on font changes:** see the open-files limit note above.
-  The wrapper keeps raising the limit. `18cfc71` also reads installed font
-  metadata in the main process instead of renderer blobs (#591), which may
-  make it unnecessary for the source build (not verified; the v0.13.0 deb
-  does not have #591).
+- **HWP editor freezes on font changes** (#488): see the open-files limit note
+  above. Since v0.13.0 upstream ships the same fix as a launcher,
+  `resources/ieumoffice-launch` (`ulimit -Sn` to the hard limit), and the deb's
+  postinst points the desktop entry at it. Our wrapper stays: it is on the
+  Electron binary itself, so it also covers `bin/ieumoffice`, the bundled CLI
+  and the headless export, which never go through that launcher.
 
 ### Fixed upstream (our patches dropped)
 

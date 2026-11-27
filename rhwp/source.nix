@@ -1,4 +1,4 @@
-# rhwp source as IeumOffice builds it: rhwp 0.9.0 + IeumOffice's patches
+# rhwp source as IeumOffice builds it: rhwp 0.9.1 + IeumOffice's patches
 # (vendor/rhwp-core/patches, in the order of vendor/rhwp-core/package.json) +
 # our fixes in ./patches/*.patch, if any. Shared by ../rhwp-core.nix (wasm
 # engine) and ../rhwp-cli.nix (native command line tools), so both run the same
@@ -7,7 +7,6 @@
   lib,
   stdenvNoCC,
   fetchCrate,
-  fetchgit,
   git,
   jq,
   # IeumOffice source tree (provides vendor/rhwp-core/{patches,package.json})
@@ -27,26 +26,19 @@ let
     )
   );
 
-  version = "0.9.0";
-  # vendor/rhwp-core/package.json -> rhwp.commit (the v0.9.0 tag)
-  rhwpCommit = "c9095c5f67632e6721e800ccc7fb43ea49d26682";
+  version = "0.9.1";
+  # vendor/rhwp-core/package.json -> rhwp.commit (the v0.9.1 tag)
+  rhwpCommit = "981ce66b4183b13c1a3b5907e04a8969c8c42034";
 
-  # The crates.io package is byte-identical to the tag's src/ etc. (verified file
-  # by file); only its Cargo.lock is regenerated, see ./Cargo.lock.
+  # The crates.io package is byte-identical to the tag's src/ and build.rs
+  # (verified file by file); ./Cargo.lock is the crate's own lock. IeumOffice's
+  # patches touch only src/ (and tests/, which the crate does not ship), so the
+  # vendored PDF backend comes from crates.io (rhwp-pdf-import-backend
+  # 0.3.78-rhwp.2) like the crate's lock says.
   crate = fetchCrate {
     pname = "rhwp";
     inherit version;
-    hash = "sha256-Dw4Eak6a0ETFp7rv3jHvOVFKM7u+InNXoe7SMjNjT54=";
-  };
-
-  # IeumOffice's patch 0044 changes the vendored PDF backend, so take it from the
-  # tag instead of crates.io (the repository itself is several GB: sparse fetch).
-  pdfBackend = fetchgit {
-    url = "https://github.com/edwardkim/rhwp.git";
-    rev = rhwpCommit;
-    sparseCheckout = [ "/vendor/rhwp-pdf-import-backend/" ];
-    nonConeMode = true;
-    hash = "sha256-p/Xdutkm/gMI8MLtz6vI1DLWSJH+gUxJOl7uvL+chW4=";
+    hash = "sha256-00v9RiB9agsgExthQH4LdBAieMz42BcVE2zJHtf6juU=";
   };
 in
 stdenvNoCC.mkDerivation {
@@ -60,23 +52,8 @@ stdenvNoCC.mkDerivation {
   ];
 
   prePatch = ''
-    # Same lock as the crate's, except rhwp-pdf-import-backend comes from the
-    # vendored path (two lines: its registry source and checksum).
     cp ${./Cargo.lock} Cargo.lock
     chmod u+w Cargo.lock
-
-    mkdir -p vendor
-    cp -r ${pdfBackend}/vendor/rhwp-pdf-import-backend vendor/
-    chmod -R u+w vendor
-    # Its sibling vendor crates are published on crates.io with the same locked
-    # versions; use those instead of the ../ paths of the monorepo.
-    sed -i '/^path = "\.\.\//d' vendor/rhwp-pdf-import-backend/Cargo.toml
-
-    cat >> Cargo.toml <<'EOF'
-
-    [patch.crates-io]
-    rhwp-pdf-import-backend = { path = "vendor/rhwp-pdf-import-backend" }
-    EOF
   '';
 
   postPatch = ''
@@ -103,7 +80,7 @@ stdenvNoCC.mkDerivation {
   passthru = {
     inherit
       crate
-      pdfBackend
+      rhwpCommit
       withFixes
       localPatches
       ;
