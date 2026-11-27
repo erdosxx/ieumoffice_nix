@@ -79,7 +79,7 @@ assert
   ];
 
 let
-  version = "0.13.0";
+  version = "0.13.3";
 
   # libraries Electron/Chromium dlopen at run time (not in DT_NEEDED)
   runtimeLibs = [
@@ -100,7 +100,7 @@ let
 
     src = fetchurl {
       url = "https://github.com/pblsketch/ieumoffice/releases/download/v${version}/ieumoffice_${version}_amd64.deb";
-      hash = "sha256-5BfkD/otMpHDZAS7xdf4eAa2wqSNwtzbMgDu/JSNrFg=";
+      hash = "sha256-UiHpSpMci6PlGcmI+MdyhxoptHqwTGMFT+bgjKR3aUo=";
     };
 
     nativeBuildInputs = [
@@ -169,7 +169,7 @@ let
       # ~/.local/bin. From the nix store that link would pin a store path and
       # shadow bin/ieumoffice, so skip it there (bin/ieumoffice-cli provides the CLI).
       asar extract $app/resources/app.asar asar-src
-      substituteInPlace asar-src/out/main/index.js \
+      substituteInPlace asar-src/out/main/shell-main.js \
         --replace-fail 'const outcome = installCliLink({ launcher });' \
           'const outcome = process.resourcesPath.startsWith("/nix/store/") ? { status: "skipped (nix store)" } : installCliLink({ launcher });'
       rm $app/resources/app.asar
