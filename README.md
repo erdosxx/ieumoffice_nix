@@ -19,7 +19,7 @@ nix run github:erdosxx/ieumoffice_nix#ieumoffice-bin     # from the release .deb
 | --- | --- |
 | `ieumoffice` (source) | `main` at [`3472893`](https://github.com/pblsketch/ieumoffice/commit/3472893f708bdde0b1b57912534d0749b019c302) (v0.13.3 + 197 commits), version `0.13.3-unstable-2026-11-27` |
 | `ieumoffice-bin` (deb) | release [v0.13.3](https://github.com/pblsketch/ieumoffice/releases/tag/v0.13.3) |
-| `rhwp-core`, `rhwp-cli` | rhwp 0.9.1 + the source build's `vendor/rhwp-core` patches (41, `0.9.1-ieum.38`) |
+| `rhwp-core`, `rhwp-cli` | rhwp 0.9.1 + the source build's `vendor/rhwp-core` patches (41, `0.9.1-ieum.38`) + `rhwp/patches` (1) |
 
 ## Outputs
 
@@ -123,9 +123,11 @@ inputs.ieumoffice.packages.${system}.default.override { uiLanguage = "ko"; }
 
 IeumOffice ships the rhwp HWP/HWPX engine prebuilt as `vendor/rhwp-core/rhwp_bg.wasm`.
 `rhwp-core.nix` rebuilds it so engine bugs can be fixed here. The rebuilt engine
-replaces the shipped one only while `rhwp/patches/` has patches; there are none
-at the moment (upstream took our fix, see below), so both packages run
-IeumOffice's own engine and `rhwp-core` is the same engine rebuilt.
+replaces the shipped one only while `rhwp/patches/` has patches. It has one
+(native font loading performance, see below), so both packages run the
+rebuilt engine. For the deb (`0.9.1-ieum.36`) the rebuilt `rhwp.d.ts` is a
+strict superset (nothing removed or changed) and the wasm imports are the same
+156, so the deb's `rhwp.js` glue still matches.
 
 - Source: rhwp 0.9.1 from crates.io. Its `src/` and `build.rs` are
   byte-identical, file by file, to the tag IeumOffice pins (`981ce66`).
@@ -191,6 +193,33 @@ nix build .#rhwp-cli          # or: nix profile install .#rhwp-cli
 The overlay provides it as `pkgs.rhwp-cli` (also `ieumoffice.rhwpCli`).
 
 ## Upstream bugs patched here
+
+- **`rhwp export-png` takes 7-45 s and 1.5-2.3 GB per document** on a system
+  with thousands of fonts installed (here 3,868), even for an 18 KB file.
+  `rhwp/patches/0001-native-font-loading-performance.patch`:
+  - a PostScript name the document asks for is looked up with fontconfig
+    (`FC_POSTSCRIPT_NAME`) and only that family's Skia style set is searched,
+    instead of creating a typeface for every installed face (9,792 font-file
+    opens per run);
+  - the whole-program SHA-256 identities (`SHA256(bytes)` and
+    `SHA256(bytes || face index)`) come from one pass and are remembered per
+    process for byte-identical programs (`src/renderer/program_digest.rs`),
+    so a 25 MB CJK collection is no longer hashed again for every
+    bold/italic/source variant (1,138 MB hashed per run -> 184 MB on an
+    i7-3612QE without SHA instructions);
+  - a cached webfont (`~/.cache/rhwp/webfonts`) that was verified once gets a
+    `verified.stamp` (size, mtime, inode, receipt hash) and is not re-hashed
+    while that stays the same; each supply is prepared once per run;
+  - `font_mgr.match_family_style` for explicit TrueType text is cached like
+    the neighbouring lookups (Skia's fontconfig backend re-ran `FcFontMatch`
+    and mapped the font file for every text run).
+
+  Result on 5 documents (all pages): 7.4-45.6 s -> 1.75-4.2 s
+  (3.0-10.8x), peak RSS 15-30 % lower; all 33 PNG pages byte-identical to
+  the unpatched build. Most of the remaining RSS is font files mapped from disk
+  (clean page cache). The fontconfig lookup is Linux-only (other systems keep
+  the full PostScript index); the wasm engine gets only the one-pass digest
+  (not memoized, so no font copies are kept in the wasm heap).
 
 - **HWP editor freezes on font changes** (#488): see the open-files limit note
   above. Since v0.13.0 upstream ships the same fix as a launcher,

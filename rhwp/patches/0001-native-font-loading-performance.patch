@@ -1,0 +1,591 @@
+diff --git a/src/renderer/font_environment.rs b/src/renderer/font_environment.rs
+index bddc690..e40b1c2 100644
+--- a/src/renderer/font_environment.rs
++++ b/src/renderer/font_environment.rs
+@@ -629,7 +629,6 @@ impl FontEnvironment {
+         doc_info: &crate::model::document::DocInfo,
+         font_paths: &[std::path::PathBuf],
+     ) -> Result<Option<Self>, HwpError> {
+-        use sha2::{Digest, Sha256};
+         // 문서의 TTF/HFT 지정과 관계없이 실제 설치 프로그램 형식을 확인한다.
+         // TTF로 기록된 원본 face가 OTF/TTC로 설치된 경우도 같은 조회 경로다.
+         let needs_primary_program_identity = doc_info
+@@ -712,20 +711,14 @@ impl FontEnvironment {
+                         Some(b"\0\x01\0\0" | b"true")
+                     );
+                     let open_type_cff = bytes.get(offset..offset.checked_add(4)?) == Some(b"OTTO");
+-                    let mut digest = Sha256::new();
+-                    digest.update(bytes);
+-                    digest.update(index.to_be_bytes());
+                     Some(AvailableFontProgram {
+                         query: query.into(),
+                         family,
+                         true_type,
+                         open_type_cff,
+                         collection_face: bytes.get(..4) == Some(b"ttcf"),
+-                        program_id: digest
+-                            .finalize()
+-                            .iter()
+-                            .map(|byte| format!("{byte:02x}"))
+-                            .collect(),
++                        // 같은 프로그램은 프로세스당 한 번만 해시한다(program_digest).
++                        program_id: super::program_digest::selection_hex(bytes, index),
+                     })
+                 })?
+             },
+diff --git a/src/renderer/mod.rs b/src/renderer/mod.rs
+index 2bb7e0f..02914c9 100644
+--- a/src/renderer/mod.rs
++++ b/src/renderer/mod.rs
+@@ -77,6 +77,7 @@ pub(crate) mod note_marker;
+ pub(crate) mod note_separator;
+ pub(crate) mod object_alignment;
+ pub mod page_layout;
++pub(crate) mod program_digest;
+ pub mod page_number;
+ pub mod pagination;
+ pub(crate) mod paint_order;
+diff --git a/src/renderer/native_pua_fonts.rs b/src/renderer/native_pua_fonts.rs
+index 101ac45..a7dc2dd 100644
+--- a/src/renderer/native_pua_fonts.rs
++++ b/src/renderer/native_pua_fonts.rs
+@@ -328,13 +328,12 @@ impl NativePuaFonts {
+             && !face.is_variable()
+             && face.tables().colr.is_none()
+             && face.tables().svg.is_none();
+-        let source_digest: [u8; 32] = Sha256::digest(bytes).into();
+-        let source_face_index = face_index;
+         // FontEnvironment의 Native 신원 생성과 같은 입력·collection face를 소비한다.
+-        let mut selection_digest = Sha256::new();
+-        selection_digest.update(bytes);
+-        selection_digest.update(face_index.to_be_bytes());
+-        let selection_digest: [u8; 32] = selection_digest.finalize().into();
++        // 같은 프로그램은 프로세스당 한 번만 해시한다(program_digest).
++        let program_digests = super::program_digest::program_digests(bytes, face_index);
++        let source_digest = program_digests.source;
++        let source_face_index = face_index;
++        let selection_digest = program_digests.selection;
+         let faux_bold = bold && !face.is_bold();
+         let verified_hft_bold_tracking = face.names().into_iter().any(|name| {
+             matches!(
+@@ -351,7 +350,11 @@ impl NativePuaFonts {
+             Some(metrics) => (metrics, 0),
+             None => (bytes, face_index),
+         };
+-        let digest: [u8; 32] = Sha256::digest(bytes).into();
++        let digest: [u8; 32] = match compact.as_deref() {
++            Some(_) => Sha256::digest(bytes).into(),
++            // 압축하지 않았으면 측정 프로그램이 곧 원본이다.
++            None => source_digest,
++        };
+         let old = self
+             .otf_programs
+             .get(family)
+@@ -496,7 +499,7 @@ impl NativePuaFonts {
+             return Ok(removed);
+         }
+         let metric = NativePuaMetrics {
+-            digest: Sha256::digest(bytes).into(),
++            digest: super::program_digest::program_digests(bytes, face_index).source,
+             face_index,
+             advances,
+         };
+@@ -589,7 +592,7 @@ impl NativePuaFonts {
+             return Ok(removed);
+         };
+         let metric = LiteralSpaceMetric {
+-            digest: Sha256::digest(bytes).into(),
++            digest: super::program_digest::program_digests(bytes, face_index).source,
+             face_index,
+             advance_em: f64::from(advance) / f64::from(face.units_per_em()),
+         };
+diff --git a/src/renderer/native_webfonts.rs b/src/renderer/native_webfonts.rs
+index 2fe3068..3cd8b88 100644
+--- a/src/renderer/native_webfonts.rs
++++ b/src/renderer/native_webfonts.rs
+@@ -275,11 +275,56 @@ pub fn decode_font(bytes: &[u8]) -> Result<Vec<u8>, String> {
+     Ok(font)
+ }
+ 
++/// 검증을 마친 캐시 프로그램의 파일 상태. 다음 실행에서 상태가 같으면 전체
++/// SHA-256 재계산을 건너뛴다. 영수증(resource.json)도 같은 사용자 캐시에 있으므로
++/// 재해시는 손상 감지일 뿐이며, 파일이 바뀌면(크기·mtime·inode) 다시 해시한다.
++fn verified_stamp(metadata: &std::fs::Metadata, receipt: &NativeWebfontResource) -> String {
++    let modified = metadata
++        .modified()
++        .ok()
++        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
++        .map_or(0, |duration| duration.as_nanos());
++    #[cfg(unix)]
++    let inode = std::os::unix::fs::MetadataExt::ino(metadata);
++    #[cfg(not(unix))]
++    let inode = 0u64;
++    format!(
++        "rhwp-verified-v1 {} {} {} {} {}",
++        metadata.len(),
++        modified,
++        inode,
++        receipt.native_bytes,
++        receipt.native_sha256
++    )
++}
++
+ fn prepare_resource(source: &str, cache: &Path) -> Result<(PathBuf, String), String> {
++    // 한 실행 안에서 같은 공급(예: Noto Serif/Sans 대체)을 여러 번 요청한다.
++    // 성공한 결과만 기억하며, 실패는 매번 다시 시도한다.
++    static PREPARED: std::sync::Mutex<BTreeMap<(String, PathBuf), (PathBuf, String)>> =
++        std::sync::Mutex::new(BTreeMap::new());
++    let key = (source.to_owned(), cache.to_path_buf());
++    if let Some(prepared) = PREPARED
++        .lock()
++        .unwrap_or_else(|poison| poison.into_inner())
++        .get(&key)
++    {
++        return Ok(prepared.clone());
++    }
++    let prepared = prepare_resource_uncached(source, cache)?;
++    PREPARED
++        .lock()
++        .unwrap_or_else(|poison| poison.into_inner())
++        .insert(key, prepared.clone());
++    Ok(prepared)
++}
++
++fn prepare_resource_uncached(source: &str, cache: &Path) -> Result<(PathBuf, String), String> {
+     let url = source_url(source).ok_or("허용되지 않은 글꼴 공급 주소")?;
+     let folder = cache.join(hex(url.as_bytes()));
+     let program = folder.join("font.otf");
+     let receipt_path = folder.join("resource.json");
++    let stamp_path = folder.join("verified.stamp");
+     let cached = (|| {
+         let metadata = std::fs::symlink_metadata(&program).ok()?;
+         if !metadata.is_file() || metadata.len() > MAX_FONT_BYTES as u64 {
+@@ -292,12 +337,18 @@ fn prepare_resource(source: &str, cache: &Path) -> Result<(PathBuf, String), Str
+         let receipt: NativeWebfontResource =
+             serde_json::from_slice(&std::fs::read(&receipt_path).ok()?).ok()?;
+         let data = std::fs::read(&program).ok()?;
+-        (receipt.url == url
++        let stamp = verified_stamp(&metadata, &receipt);
++        let unchanged = std::fs::read_to_string(&stamp_path).is_ok_and(|saved| saved == stamp);
++        let valid = receipt.url == url
+             && receipt.native_bytes == data.len()
+-            && receipt.native_sha256 == hex(&data)
++            && (unchanged || receipt.native_sha256 == hex(&data))
+             && expected_kopub_hash(&url).is_none_or(|expected| receipt.source_sha256 == expected)
+-            && decode_font(&data).is_ok())
+-        .then_some(data)
++            && decode_font(&data).is_ok();
++        if valid && !unchanged {
++            // 최선 노력: 기록하지 못해도 다음 실행이 다시 해시할 뿐이다.
++            let _ = atomic_write(&stamp_path, stamp.as_bytes());
++        }
++        valid.then_some(data)
+     })();
+     let data = match cached {
+         Some(data) => data,
+diff --git a/src/renderer/program_digest.rs b/src/renderer/program_digest.rs
+new file mode 100644
+index 0000000..749ecdd
+--- /dev/null
++++ b/src/renderer/program_digest.rs
+@@ -0,0 +1,148 @@
++//! 글꼴 프로그램 전체의 SHA-256 신원을 프로세스당 한 번만 계산한다.
++//!
++//! 같은 프로그램(예: 수십 MB의 CJK collection)이 굵게·기울임·원본 형식별
++//! 요청과 FontEnvironment 신원 생성에서 반복해 해시되던 비용을 없앤다.
++//! - 원본 digest `SHA256(bytes)`와 선택 digest `SHA256(bytes || index_be)`는
++//!   bytes까지 흡수한 해시 상태 하나에서 함께 얻는다(한 번의 통과).
++//! - 기억한 결과는 바이트가 완전히 같은 입력에만 돌려준다(길이 비교 후 전체 비교).
++//!   그래서 결과는 매번 새로 계산한 값과 항상 같다.
++//! - WASM은 입력을 JS가 공급하므로 사본을 힙에 붙잡지 않고 바로 계산한다.
++
++use sha2::{Digest, Sha256};
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct ProgramDigests {
++    /// `SHA256(bytes)`
++    pub source: [u8; 32],
++    /// `SHA256(bytes || face_index.to_be_bytes())`
++    pub selection: [u8; 32],
++}
++
++fn finish(state: &Sha256, face_index: u32) -> ProgramDigests {
++    let source: [u8; 32] = state.clone().finalize().into();
++    let mut selection = state.clone();
++    selection.update(face_index.to_be_bytes());
++    ProgramDigests {
++        source,
++        selection: selection.finalize().into(),
++    }
++}
++
++/// `bytes`의 원본·선택 digest. 같은 바이트의 두 번째 호출부터는 해시하지 않는다.
++pub(crate) fn program_digests(bytes: &[u8], face_index: u32) -> ProgramDigests {
++    #[cfg(not(target_arch = "wasm32"))]
++    {
++        memo::program_digests(bytes, face_index)
++    }
++    #[cfg(target_arch = "wasm32")]
++    {
++        let mut state = Sha256::new();
++        state.update(bytes);
++        finish(&state, face_index)
++    }
++}
++
++/// `program_digests(..).selection`의 소문자 16진 표기 (FontEnvironment program_id).
++pub(crate) fn selection_hex(bytes: &[u8], face_index: u32) -> String {
++    program_digests(bytes, face_index)
++        .selection
++        .iter()
++        .map(|byte| format!("{byte:02x}"))
++        .collect()
++}
++
++#[cfg(not(target_arch = "wasm32"))]
++mod memo {
++    use super::{finish, ProgramDigests};
++    use sha2::{Digest, Sha256};
++    use std::sync::Mutex;
++
++    /// 기억할 프로그램 사본의 상한. 넘으면 기억하지 않고 계산만 한다.
++    const MAX_ENTRIES: usize = 64;
++    const MAX_TOTAL_BYTES: usize = 512 * 1024 * 1024;
++    /// 작은 프로그램은 다시 해시하는 편이 비교·보관보다 싸다.
++    const MIN_BYTES: usize = 256 * 1024;
++
++    struct Entry {
++        bytes: Box<[u8]>,
++        /// bytes까지 흡수한 해시 상태 — collection face마다 index만 덧붙인다.
++        state: Sha256,
++    }
++
++    static ENTRIES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
++
++    pub(super) fn program_digests(bytes: &[u8], face_index: u32) -> ProgramDigests {
++        if bytes.len() < MIN_BYTES {
++            let mut state = Sha256::new();
++            state.update(bytes);
++            return finish(&state, face_index);
++        }
++        let mut entries = ENTRIES.lock().unwrap_or_else(|poison| poison.into_inner());
++        if let Some(entry) = entries
++            .iter()
++            .find(|entry| entry.bytes.len() == bytes.len() && *entry.bytes == *bytes)
++        {
++            return finish(&entry.state, face_index);
++        }
++        let mut state = Sha256::new();
++        state.update(bytes);
++        let digests = finish(&state, face_index);
++        let total: usize = entries.iter().map(|entry| entry.bytes.len()).sum();
++        if entries.len() < MAX_ENTRIES && total.saturating_add(bytes.len()) <= MAX_TOTAL_BYTES {
++            entries.push(Entry {
++                bytes: bytes.into(),
++                state,
++            });
++        }
++        digests
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn direct(bytes: &[u8], face_index: u32) -> ProgramDigests {
++        let source: [u8; 32] = Sha256::digest(bytes).into();
++        let mut selection = Sha256::new();
++        selection.update(bytes);
++        selection.update(face_index.to_be_bytes());
++        ProgramDigests {
++            source,
++            selection: selection.finalize().into(),
++        }
++    }
++
++    #[test]
++    fn digests_match_direct_hashing_for_small_and_large_programs() {
++        for len in [0usize, 17, 300 * 1024] {
++            let bytes: Vec<u8> = (0..len).map(|i| (i * 31 % 251) as u8).collect();
++            for index in [0u32, 1, 7] {
++                // 두 번 불러 기억된 경로도 같은 값을 내는지 확인한다.
++                assert_eq!(program_digests(&bytes, index), direct(&bytes, index));
++                assert_eq!(program_digests(&bytes, index), direct(&bytes, index));
++            }
++        }
++    }
++
++    #[test]
++    fn same_length_different_bytes_are_not_confused() {
++        let a = vec![1u8; 300 * 1024];
++        let mut b = a.clone();
++        *b.last_mut().unwrap() = 2;
++        assert_eq!(program_digests(&a, 0), direct(&a, 0));
++        assert_eq!(program_digests(&b, 0), direct(&b, 0));
++        assert_ne!(program_digests(&a, 0), program_digests(&b, 0));
++    }
++
++    #[test]
++    fn selection_hex_is_lowercase_selection_digest() {
++        let bytes = b"OTTO-program";
++        let expected: String = direct(bytes, 3)
++            .selection
++            .iter()
++            .map(|byte| format!("{byte:02x}"))
++            .collect();
++        assert_eq!(selection_hex(bytes, 3), expected);
++    }
++}
+diff --git a/src/renderer/skia/font_lookup.rs b/src/renderer/skia/font_lookup.rs
+index 20fd5a8..f34cdab 100644
+--- a/src/renderer/skia/font_lookup.rs
++++ b/src/renderer/skia/font_lookup.rs
+@@ -1,6 +1,10 @@
+ use std::cell::RefCell;
+ use std::collections::{HashMap, HashSet};
+-use std::sync::{Arc, OnceLock};
++#[cfg(target_os = "linux")]
++use std::sync::Mutex;
++#[cfg(not(target_os = "linux"))]
++use std::sync::OnceLock;
++use std::sync::Arc;
+ 
+ use skia_safe::{FontMgr, FontStyle, Typeface};
+ 
+@@ -13,6 +17,10 @@ use crate::renderer::{
+ #[derive(Clone, Default)]
+ pub(super) struct SystemFontFamilies {
+     names: HashSet<String>,
++    /// Linux: 요청한 PostScript 이름별 조회 결과(fontconfig로 그 이름만 찾는다).
++    #[cfg(target_os = "linux")]
++    postscript_faces: Arc<Mutex<HashMap<String, Option<Typeface>>>>,
++    #[cfg(not(target_os = "linux"))]
+     postscript_faces: Arc<OnceLock<HashMap<String, Typeface>>>,
+ }
+ 
+@@ -28,23 +36,53 @@ impl SystemFontFamilies {
+             return None;
+         }
+         // family와 다른 식별자다. FULL_NAME이나 추측한 접미사를 색인하지 않는다.
+-        self.postscript_faces
+-            .get_or_init(|| {
+-                let mut faces = HashMap::new();
+-                for family in 0..font_mgr.count_families() {
+-                    let mut styles = font_mgr.new_style_set(family);
+-                    for style in 0..styles.count() {
+-                        if let Some(face) = styles.new_typeface(style) {
+-                            if let Some(name) = face.post_script_name() {
+-                                faces.entry(name).or_insert(face);
++        //
++        // Linux에서는 설치된 모든 family의 모든 face를 typeface로 만들어 색인하지
++        // 않는다. 수천 개 글꼴이 설치된 시스템에서 그 색인은 파일 수천 개를 열고
++        // 1 GB 넘게 붙잡았다. fontconfig에 이 PostScript 이름(name ID 6)을 가진
++        // face의 family만 묻고, 그 family의 Skia style set에서 같은 이름을 고른다.
++        #[cfg(target_os = "linux")]
++        {
++            let mut faces = self
++                .postscript_faces
++                .lock()
++                .unwrap_or_else(|poison| poison.into_inner());
++            if let Some(found) = faces.get(requested) {
++                return found.clone();
++            }
++            let found = fontconfig_postscript::families(requested)
++                .iter()
++                .find_map(|family| {
++                    let mut styles = font_mgr.match_family(family);
++                    (0..styles.count()).find_map(|style| {
++                        styles
++                            .new_typeface(style)
++                            .filter(|face| face.post_script_name().as_deref() == Some(requested))
++                    })
++                });
++            faces.insert(requested.to_owned(), found.clone());
++            found
++        }
++        #[cfg(not(target_os = "linux"))]
++        {
++            self.postscript_faces
++                .get_or_init(|| {
++                    let mut faces = HashMap::new();
++                    for family in 0..font_mgr.count_families() {
++                        let mut styles = font_mgr.new_style_set(family);
++                        for style in 0..styles.count() {
++                            if let Some(face) = styles.new_typeface(style) {
++                                if let Some(name) = face.post_script_name() {
++                                    faces.entry(name).or_insert(face);
++                                }
+                             }
+                         }
+                     }
+-                }
+-                faces
+-            })
+-            .get(requested)
+-            .cloned()
++                    faces
++                })
++                .get(requested)
++                .cloned()
++        }
+     }
+ }
+ 
+@@ -304,7 +342,7 @@ fn typeface_candidates_for_families_for_source(
+                 // 명시 TrueType 원본은 OS가 선택한 같은 스타일의 face도 확인한다.
+                 // 명시 TTF에서는 먼저 OS 원래 선택을 확인하고, 그것이 CFF이면
+                 // 같은 스타일의 설치 TTF를 찾는다. 없는 경우 기존 사다리를 유지한다.
+-                let original = font_mgr.match_family_style(family, style);
++                let original = os_family_style_match(font_mgr, family, style);
+                 let ttf = original
+                     .filter(|face| !is_placeholder_typeface(face) && typeface_is_truetype(face))
+                     .or_else(|| {
+@@ -521,6 +559,9 @@ thread_local! {
+         RefCell::new(HashMap::new());
+     static SYSTEM_PROGRAM_CANDIDATES: RefCell<HashMap<FontLookupKey, Vec<Typeface>>> =
+         RefCell::new(HashMap::new());
++    /// fontconfig가 family·스타일에 고른 원래 face (`FontMgr::match_family_style`).
++    static OS_FAMILY_STYLE_MATCH: RefCell<HashMap<FontLookupKey, Option<Typeface>>> =
++        RefCell::new(HashMap::new());
+     static LEGACY_TYPEFACE_CACHE: RefCell<HashMap<FontStyleCacheKey, Option<Typeface>>> =
+         RefCell::new(HashMap::new());
+ }
+@@ -583,6 +624,26 @@ fn typeface_program_order(face: &Typeface) -> u8 {
+     })
+ }
+ 
++/// `font_mgr.match_family_style`의 프로세스(스레드) 내 기억.
++///
++/// 명시 TrueType 글자 묶음마다 불리며, Skia fontconfig 백엔드는 매번 FcFontMatch와
++/// 글꼴 파일 접근 확인(파일 전체 매핑)을 다시 한다. 설치 상태는 실행 중 불변이므로
++/// SYSTEM_TYPEFACE_CACHE·SYSTEM_PROGRAM_CANDIDATES와 같은 키로 결과를 기억한다.
++fn os_family_style_match(font_mgr: &FontMgr, family: &str, style: FontStyle) -> Option<Typeface> {
++    let key = FontLookupKey {
++        family: family.to_owned(),
++        style: FontStyleCacheKey::new(style),
++    };
++    OS_FAMILY_STYLE_MATCH.with(|cache| {
++        if let Some(cached) = { cache.borrow().get(&key).cloned() } {
++            return cached;
++        }
++        let matched = font_mgr.match_family_style(family, style);
++        cache.borrow_mut().insert(key, matched.clone());
++        matched
++    })
++}
++
+ fn matching_system_programs(font_mgr: &FontMgr, family: &str, style: FontStyle) -> Vec<Typeface> {
+     let key = FontLookupKey {
+         family: family.to_owned(),
+@@ -616,6 +677,102 @@ fn matching_system_programs(font_mgr: &FontMgr, family: &str, style: FontStyle)
+     })
+ }
+ 
++/// fontconfig에서 PostScript 이름(FC_POSTSCRIPT_NAME)으로 face를 찾아 그 family 이름들을
++/// 돌려준다. Skia의 fontconfig 백엔드가 이미 링크하는 libfontconfig만 쓴다.
++#[cfg(target_os = "linux")]
++mod fontconfig_postscript {
++    use std::ffi::{c_char, c_int, c_void, CStr, CString};
++
++    #[repr(C)]
++    struct FcFontSet {
++        nfont: c_int,
++        sfont: c_int,
++        fonts: *mut *mut c_void,
++    }
++
++    const FC_RESULT_MATCH: c_int = 0;
++    const FAMILY: &CStr = c"family";
++    const POSTSCRIPT_NAME: &CStr = c"postscriptname";
++
++    #[link(name = "fontconfig")]
++    extern "C" {
++        fn FcPatternCreate() -> *mut c_void;
++        fn FcPatternDestroy(pattern: *mut c_void);
++        fn FcPatternAddString(pattern: *mut c_void, object: *const c_char, s: *const u8) -> c_int;
++        fn FcPatternGetString(
++            pattern: *const c_void,
++            object: *const c_char,
++            n: c_int,
++            s: *mut *mut u8,
++        ) -> c_int;
++        fn FcObjectSetCreate() -> *mut c_void;
++        fn FcObjectSetAdd(set: *mut c_void, object: *const c_char) -> c_int;
++        fn FcObjectSetDestroy(set: *mut c_void);
++        fn FcFontList(config: *mut c_void, pattern: *mut c_void, set: *mut c_void)
++            -> *mut FcFontSet;
++        fn FcFontSetDestroy(set: *mut FcFontSet);
++    }
++
++    /// `postscript_name`을 가진 설치 face들의 family 이름(중복 없이, fontconfig 순서).
++    pub(super) fn families(postscript_name: &str) -> Vec<String> {
++        let Ok(name) = CString::new(postscript_name) else {
++            return Vec::new();
++        };
++        let mut families = Vec::new();
++        // SAFETY: fontconfig가 만든 객체만 쓰고, 각 객체는 이 함수 안에서 한 번 해제한다.
++        // FcPatternGetString의 문자열은 pattern이 소유하므로 해제 전에 복사한다.
++        unsafe {
++            let pattern = FcPatternCreate();
++            let set = FcObjectSetCreate();
++            if pattern.is_null() || set.is_null() {
++                if !pattern.is_null() {
++                    FcPatternDestroy(pattern);
++                }
++                if !set.is_null() {
++                    FcObjectSetDestroy(set);
++                }
++                return families;
++            }
++            let listed = if FcPatternAddString(
++                pattern,
++                POSTSCRIPT_NAME.as_ptr(),
++                name.as_ptr().cast(),
++            ) != 0
++                && FcObjectSetAdd(set, FAMILY.as_ptr()) != 0
++            {
++                FcFontList(std::ptr::null_mut(), pattern, set)
++            } else {
++                std::ptr::null_mut()
++            };
++            FcObjectSetDestroy(set);
++            FcPatternDestroy(pattern);
++            if listed.is_null() {
++                return families;
++            }
++            let count = usize::try_from((*listed).nfont).unwrap_or(0);
++            for index in 0..count {
++                let font = *(*listed).fonts.add(index);
++                let mut n: c_int = 0;
++                loop {
++                    let mut value: *mut u8 = std::ptr::null_mut();
++                    if FcPatternGetString(font, FAMILY.as_ptr(), n, &mut value) != FC_RESULT_MATCH
++                        || value.is_null()
++                    {
++                        break;
++                    }
++                    let family = CStr::from_ptr(value.cast()).to_string_lossy().into_owned();
++                    if !families.contains(&family) {
++                        families.push(family);
++                    }
++                    n += 1;
++                }
++            }
++            FcFontSetDestroy(listed);
++        }
++        families
++    }
++}
++
+ pub(super) fn collect_system_families(font_mgr: &FontMgr) -> SystemFontFamilies {
+     SystemFontFamilies {
+         names: font_mgr.family_names().collect(),
+@@ -790,6 +947,7 @@ mod tests {
+                     *database.borrow_mut() = self.0.take();
+                 });
+                 SYSTEM_TYPEFACE_CACHE.with(|cache| cache.borrow_mut().clear());
++                OS_FAMILY_STYLE_MATCH.with(|cache| cache.borrow_mut().clear());
+             }
+         }
+         let _restore = RestoreDatabase(
