@@ -84,7 +84,11 @@ inputs.ieumoffice.packages.${system}.default.override { uiLanguage = "ko"; }
 - The upstream build downloads three things itself. They are prefetched and put
   in its caches:
   - `rhwp-studio`: sparse `fetchgit` of `edwardkim/rhwp` at the pinned commit,
-    without the GBs of sample documents.
+    without the GBs of sample documents. `rhwp/studio-patches/*.patch` (our
+    editor fixes, in name order) are applied to it with `patch -p1` before
+    IeumOffice's own build-time studio patches (`apps/hwp/scripts/rhwp-patches.mjs`)
+    run; `withRhwpFixes = false` leaves them out. The deb ships a prebuilt
+    editor, so these apply to the source build only.
   - libhangul `hanja.txt`.
   - draw.io `draw.war`.
 - `npm run build:all` runs, then `electron-builder --linux --dir` on top of the
@@ -221,6 +225,28 @@ The overlay provides it as `pkgs.rhwp-cli` (also `ieumoffice.rhwpCli`).
   the full PostScript index); the wasm engine gets only the one-pass digest
   (not memoized, so no font copies are kept in the wasm heap).
 
+- **Opening an HWP/HWPX file takes 2.5-3x as long as a .docx** on a system
+  with thousands of fonts (here 3,594 seen by the editor). On every open the
+  editor (`rhwp-studio/src/core/local-fonts.ts`) loads its stored PC-font list
+  (`rhwp-local-fonts` in localStorage, 2.8 MB) and normalizes every name of
+  every font three times over (`normalizeSnapshot` -> `makeSnapshot` ->
+  `cacheLocalFontSnapshot`), each time with NFC normalization, regexes and
+  Korean `localeCompare` sorts: about 5 s of main thread on an i7-3612QE.
+  `rhwp/studio-patches/0001-local-fonts-normalize-once.patch` caches the two
+  pure name normalizations, sorts with one shared `Intl.Collator('ko')` (the
+  same order as `localeCompare(b, 'ko')`) and does not re-normalize a list
+  `normalizeLocalFontRecords` itself produced (it is idempotent; checked on the
+  3,594-font list).
+
+  Result: the editor's own load time for an 8-page HWP 3,388 ms -> 845 ms;
+  editor busy until 12.8 s -> 7.3 s (fresh profile) and 15.5 s -> 9.5 s (with
+  the stored list), 2 runs each. The font list, `getLocalFonts()` and
+  `resolveLocalFont()` for all 12,953 names are byte-identical to the
+  unpatched code, and the rendered pages of 3 documents are pixel-identical.
+  Still per open and not addressed: reading, sanitizing and hashing the
+  document's font files (~1-2 s) and recompiling the 27 MB rhwp wasm (no
+  compiled-wasm cache for the `genoffice-app://` scheme).
+
 - **HWP editor freezes on font changes** (#488): see the open-files limit note
   above. Since v0.13.0 upstream ships the same fix as a launcher,
   `resources/ieumoffice-launch` (`ulimit -Sn` to the hard limit), and the deb's
@@ -259,6 +285,8 @@ The overlay provides it as `pkgs.rhwp-cli` (also `ieumoffice.rhwpCli`).
 4. Check every local patch against the new tree: the `substituteInPlace
    --replace-fail` calls in both packages fail the build when their target
    changes, and `rhwp/patches/*.patch` must still apply after the new
-   `vendor/rhwp-core/patches` list. Drop the ones upstream has fixed.
+   `vendor/rhwp-core/patches` list. `rhwp/studio-patches/*.patch` must apply
+   to the new `rhwpStudio` checkout without breaking the anchors of
+   IeumOffice's studio patches. Drop the ones upstream has fixed.
 
 Set a hash to `lib.fakeHash`, build, and copy the `got:` value Nix prints.

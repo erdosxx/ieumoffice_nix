@@ -1,0 +1,96 @@
+diff --git a/rhwp-studio/src/core/local-fonts.ts b/rhwp-studio/src/core/local-fonts.ts
+index f70c42e..11d802b 100644
+--- a/rhwp-studio/src/core/local-fonts.ts
++++ b/rhwp-studio/src/core/local-fonts.ts
+@@ -180,6 +180,29 @@ export function isLocalFontSupported(): boolean {
+   return getLocalFontDetectionMethod() !== null;
+ }
+ 
++// 글꼴 이름 정규화는 같은 입력에 늘 같은 값을 내는 순수 함수다. 수천 개 글꼴의
++// 목록을 열 때마다 몇 번씩 다시 정규화하므로 결과를 기억한다(문서 열기 시간).
++const FONT_NAME_CACHE_LIMIT = 200_000;
++const cleanFontNameCache = new Map<string, string>();
++const fontAliasCache = new Map<string, string>();
++// a.localeCompare(b, 'ko')와 같은 순서다(ECMA-402). 비교마다 collator를 만들지 않는다.
++const koCollator = new Intl.Collator('ko');
++const compareKo = (a: string, b: string): number => koCollator.compare(a, b);
++// normalizeLocalFontRecords가 만든 배열. 다시 넣으면 같은 결과이므로(멱등) 재계산하지 않는다.
++const normalizedRecordArrays = new WeakSet<readonly LocalFontRecord[]>();
++
++function rememberFontName(cache: Map<string, string>, key: string, value: string): string {
++  if (cache.size >= FONT_NAME_CACHE_LIMIT) cache.clear();
++  cache.set(key, value);
++  return value;
++}
++
++function cleanFontName(value: string): string {
++  return cleanFontNameCache.get(value)
++    ?? rememberFontName(cleanFontNameCache, value,
++      value.replace(/\u0000/g, '').normalize('NFC').replace(/\s+/g, ' ').trim());
++}
++
+ function normalizeFamilies(families: unknown): string[] {
+   if (!Array.isArray(families)) return [];
+   const set = new Set<string>();
+@@ -188,28 +211,24 @@ function normalizeFamilies(families: unknown): string[] {
+     const name = family.trim();
+     if (name) set.add(name);
+   }
+-  return Array.from(set).sort((a, b) => a.localeCompare(b, 'ko'));
++  return Array.from(set).sort(compareKo);
+ }
+ 
+ function normalizeFontAlias(value: unknown): string {
+   if (typeof value !== 'string') return '';
+-  return value
+-    .replace(/\u0000/g, '')
+-    .normalize('NFC')
+-    .replace(/\s+/g, ' ')
+-    .trim()
+-    .toLocaleLowerCase('en-US');
++  return fontAliasCache.get(value)
++    ?? rememberFontName(fontAliasCache, value, cleanFontName(value).toLocaleLowerCase('en-US'));
+ }
+ 
+ function normalizeFontNames(values: readonly unknown[]): string[] {
+   const byAlias = new Map<string, string>();
+   for (const value of values) {
+     if (typeof value !== 'string') continue;
+-    const name = value.replace(/\u0000/g, '').normalize('NFC').replace(/\s+/g, ' ').trim();
++    const name = cleanFontName(value);
+     const alias = normalizeFontAlias(name);
+     if (alias && !byAlias.has(alias)) byAlias.set(alias, name);
+   }
+-  return Array.from(byAlias.values()).sort((a, b) => a.localeCompare(b, 'ko'));
++  return Array.from(byAlias.values()).sort(compareKo);
+ }
+ 
+ interface SfntFontNames {
+@@ -493,6 +512,13 @@ function normalizeLocalFontRecords(
+   defaultSource: LocalFontDetectionSource = 'local-font-access',
+ ): LocalFontRecord[] {
+   if (!Array.isArray(value)) return [];
++  if (normalizedRecordArrays.has(value)) {
++    // 이미 정규화된 목록(저장 스냅숏 → makeSnapshot → 캐시가 같은 목록을 세 번 거친다).
++    // 레코드는 만든 뒤 바꾸지 않으므로 배열만 새로 만들어 돌려준다.
++    const copy = value.slice() as LocalFontRecord[];
++    normalizedRecordArrays.add(copy);
++    return copy;
++  }
+   const records = new Map<string, LocalFontRecord>();
+   for (const candidate of value) {
+     if (!candidate || typeof candidate !== 'object') continue;
+@@ -533,9 +559,11 @@ function normalizeLocalFontRecords(
+   const programAliases = new Set(values
+     .filter(record => record.detectionSource === 'local-font-access' && record.postscriptName)
+     .flatMap(record => record.aliases.map(normalizeFontAlias)));
+-  return values.filter(record => record.detectionSource !== 'font-presence-probe'
++  const sorted = values.filter(record => record.detectionSource !== 'font-presence-probe'
+     || !programAliases.has(normalizeFontAlias(record.family)))
+-    .sort((a, b) => a.displayName.localeCompare(b.displayName, 'ko'));
++    .sort((a, b) => compareKo(a.displayName, b.displayName));
++  normalizedRecordArrays.add(sorted);
++  return sorted;
+ }
+ 
+ function recordsFromFamilies(

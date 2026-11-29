@@ -125,6 +125,15 @@ let
   localPatchNames = map (p: baseNameOf (toString p)) rhwpSrc.localPatches;
   # Without local fixes the rebuilt engine is IeumOffice's own; keep the vendored build.
   useRebuiltRhwp = withRhwpFixes && rhwpSrc.hasLocalPatches;
+  # Our fixes to the rhwp-studio editor source (applied, in name order, to the
+  # prefetched checkout before IeumOffice's own build-time studio patches run).
+  studioPatches = lib.optionals (withRhwpFixes && builtins.pathExists ./rhwp/studio-patches) (
+    map (name: ./rhwp/studio-patches + "/${name}") (
+      lib.sort lib.lessThan (
+        lib.filter (lib.hasSuffix ".patch") (lib.attrNames (builtins.readDir ./rhwp/studio-patches))
+      )
+    )
+  );
 
   xlsx-sidecar = rustPlatform.buildRustPackage {
     pname = "ieumoffice-xlsx-sidecar";
@@ -247,6 +256,10 @@ let
       mkdir -p apps/hwp/node_modules/.cache/rhwp-studio
       cp -r ${rhwpStudio} apps/hwp/node_modules/.cache/rhwp-studio/${rhwpTag}
       chmod -R u+w apps/hwp/node_modules/.cache/rhwp-studio
+      ${lib.concatMapStrings (p: ''
+        echo "applying studio patch ${baseNameOf (toString p)}"
+        patch -p1 --no-backup-if-mismatch -d apps/hwp/node_modules/.cache/rhwp-studio/${rhwpTag} < ${p}
+      '') studioPatches}
 
       npm run build:all
       node tools/gen-third-party-notices.mjs
