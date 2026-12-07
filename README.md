@@ -191,6 +191,13 @@ nix build .#rhwp-cli          # or: nix profile install .#rhwp-cli
   `rhwp/skia-externals.json`). When skia-bindings is bumped, update the tag
   and the externals (from skia's `DEPS`).
 - `rhwp-cli.override { withSkia = false; }` builds the default features only.
+- Release profile: thin LTO with 16 codegen units
+  (`CARGO_PROFILE_RELEASE_LTO`, `CARGO_PROFILE_RELEASE_CODEGEN_UNITS`) instead of
+  rhwp's `lto = true`, `codegen-units = 1`, which runs LTO and code generation
+  on one core. On a 32-core builder the build takes 9.5 min instead of 30.4 min;
+  PNG, SVG and PDF output is byte-identical, run time is the same (export-png
+  of two 3.5 MB documents, CPU time within 2 %), the binaries are 18-29 %
+  larger. `rhwp-core` keeps the upstream profile.
 
 - `rhwp`: viewer / converter / exporter (`rhwp --help`)
 - `rhwp-q`: document queries and diagnostics
