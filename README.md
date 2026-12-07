@@ -17,9 +17,9 @@ nix run github:erdosxx/ieumoffice_nix#ieumoffice-bin     # from the release .deb
 
 | Package | Upstream |
 | --- | --- |
-| `ieumoffice` (source) | `main` at [`3472893`](https://github.com/pblsketch/ieumoffice/commit/3472893f708bdde0b1b57912534d0749b019c302) (v0.13.3 + 197 commits), version `0.13.3-unstable-2026-11-27` |
-| `ieumoffice-bin` (deb) | release [v0.13.3](https://github.com/pblsketch/ieumoffice/releases/tag/v0.13.3) |
-| `rhwp-core`, `rhwp-cli` | rhwp 0.9.1 + the source build's `vendor/rhwp-core` patches (41, `0.9.1-ieum.38`) + `rhwp/patches` (1) |
+| `ieumoffice` (source) | `main` at [`e5315b6`](https://github.com/pblsketch/ieumoffice/commit/e5315b693303ce71b936a6cf5a98a5da3549457d) (v0.13.7 + 95 commits), version `0.13.7-unstable-2026-12-07` |
+| `ieumoffice-bin` (deb) | release [v0.13.7](https://github.com/pblsketch/ieumoffice/releases/tag/v0.13.7) |
+| `rhwp-core`, `rhwp-cli` | rhwp 0.9.1 + the source build's `vendor/rhwp-core` patches (63, `0.9.1-ieum.49`) + `rhwp/patches` (1) |
 
 ## Outputs
 
@@ -78,7 +78,10 @@ inputs.ieumoffice.packages.${system}.default.override { uiLanguage = "ko"; }
   electron-builder expects them.
 - The other wasm modules (`hwp5-wasm`, `print-layout`, `whiteboard-engine`)
   are committed prebuilt upstream and used as is.
-- The npm workspace is installed with `buildNpmPackage` (`npmDepsHash`). The
+- The npm workspace is installed with `buildNpmPackage`. Its `npmDeps` are
+  fetched with `fetchNpmDeps` from the unpatched tree (hash in `npmDeps.hash`):
+  `buildNpmPackage` would run `postPatch`, which needs `jq`, in the fetcher too,
+  and `postPatch` never touches `package-lock.json`. The
   root `postinstall` (Electron download) is removed. nixpkgs `electron_43` is
   placed in `node_modules/electron/dist`.
 - The upstream build downloads three things itself. They are prefetched and put
@@ -129,9 +132,9 @@ IeumOffice ships the rhwp HWP/HWPX engine prebuilt as `vendor/rhwp-core/rhwp_bg.
 `rhwp-core.nix` rebuilds it so engine bugs can be fixed here. The rebuilt engine
 replaces the shipped one only while `rhwp/patches/` has patches. It has one
 (native font loading performance, see below), so both packages run the
-rebuilt engine. For the deb (`0.9.1-ieum.36`) the rebuilt `rhwp.d.ts` is a
+rebuilt engine. For the deb (`0.9.1-ieum.48`) the rebuilt `rhwp.d.ts` is a
 strict superset (nothing removed or changed) and the wasm imports are the same
-156, so the deb's `rhwp.js` glue still matches.
+163, so the deb's `rhwp.js` glue still matches.
 
 - Source: rhwp 0.9.1 from crates.io. Its `src/` and `build.rs` are
   byte-identical, file by file, to the tag IeumOffice pins (`981ce66`).
@@ -148,13 +151,13 @@ strict superset (nothing removed or changed) and the wasm imports are the same
   `wasm-bindgen --target web` (0.2.127, as locked), then `wasm-opt -O`. This is
   the same as upstream's `wasm-pack build --target web --release`.
 - The generated `rhwp.js` glue is byte-identical to IeumOffice's, and the wasm
-  import/export interface is identical (checked again at `18cfc71`; the
+  import/export interface is identical (checked again at `e5315b6`; the
   typings differ only in declaration order). With local patches, the source
   package copies the engine into `vendor/rhwp-core`, and the deb package swaps
   its two `rhwp_bg.wasm` copies.
 - The deb (a release) and the source build (a commit) can carry different
-  `vendor/rhwp-core` patch sets: v0.13.3 ships `0.9.1-ieum.36`,
-  `3472893` has `0.9.1-ieum.38` (41 patches). Before swapping the deb's engine, check
+  `vendor/rhwp-core` patch sets: v0.13.7 ships `0.9.1-ieum.48`,
+  `e5315b6` has `0.9.1-ieum.49` (63 patches). Before swapping the deb's engine, check
   that the rebuilt `rhwp.d.ts` matches the deb's engine interface.
 - Rendering with the rebuilt engine without our patches is identical to the
   official build. The only differences in a 48-document comparison were
@@ -273,7 +276,7 @@ The overlay provides it as `pkgs.rhwp-cli` (also `ieumoffice.rhwpCli`).
 1. `package-bin.nix`: bump `version` and update the `.deb` `hash`.
 2. `package-source.nix`: set `rev` (a tag is `"v${version}"`) and `version`
    (`X.Y.Z-unstable-YYYY-MM-DD` for a commit), then update `src.hash`,
-   `cargoHash` and `npmDepsHash`.
+   `cargoHash` and `npmDeps.hash`.
 3. If upstream changed them, update the pinned inputs:
    - `vendor/rhwp-core/package.json`: `rhwp.tag` / `rhwp.commit` give
      `rhwpTag` and the `rhwpStudio` rev. The sparse patterns are in

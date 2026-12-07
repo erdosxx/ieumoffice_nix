@@ -10,6 +10,7 @@
   symlinkJoin,
   stdenv,
   buildNpmPackage,
+  fetchNpmDeps,
   rustPlatform,
   fetchFromGitHub,
   fetchgit,
@@ -68,16 +69,16 @@ assert
   ];
 
 let
-  # v0.13.3 + 197 commits (main, 2026-11-27)
-  version = "0.13.3-unstable-2026-11-27";
-  rev = "3472893f708bdde0b1b57912534d0749b019c302";
+  # v0.13.7 + 95 commits (main, 2026-12-07)
+  version = "0.13.7-unstable-2026-12-07";
+  rev = "e5315b693303ce71b936a6cf5a98a5da3549457d";
   electron = electron_43;
 
   src = fetchFromGitHub {
     owner = "pblsketch";
     repo = "ieumoffice";
     inherit rev;
-    hash = "sha256-ALtonr72GDc2sjYkhOsK7j0X84/ZEu5wVvVyHnAR4Q8=";
+    hash = "sha256-RtF9G4MxrEt9vPBLKQGXU3RPbxex9KkdXuMsSkHxFHs=";
   };
 
   # --- pinned inputs (must match the upstream tree at `version`) -----------
@@ -139,7 +140,7 @@ let
     pname = "ieumoffice-xlsx-sidecar";
     inherit version src;
     sourceRoot = "${src.name}/apps/sheets/native/xlsx-engine";
-    cargoHash = "sha256-PIRrC+1n8NCJgJIxps/7dYAAzZ5kW+UK9aX8kBHpW/g=";
+    cargoHash = "sha256-YZqBoranokH9agXXW0rjK80EdyAgQmenZWwf2CQorj8=";
     doCheck = false;
   };
 
@@ -171,7 +172,13 @@ let
     inherit version src;
 
     nodejs = nodejs_22;
-    npmDepsHash = "sha256-Nm9n1ZsazpH5uq/WfZz8tPSBEdqhA4lFzpLDF7paXOE=";
+    # fetched from the unpatched tree: postPatch (which needs jq) never touches
+    # package-lock.json, and buildNpmPackage would run it in the fetcher too
+    npmDeps = fetchNpmDeps {
+      name = "ieumoffice-${version}-npm-deps";
+      inherit src;
+      hash = "sha256-PxWjt1CMyutjJ4lvDWq7Hc/XrHROGNLEJhgK8dMHU8o=";
+    };
     makeCacheWritable = true;
 
     env = {
