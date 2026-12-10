@@ -69,16 +69,16 @@ assert
   ];
 
 let
-  # v0.13.7 + 95 commits (main, 2026-12-07)
-  version = "0.13.7-unstable-2026-12-07";
-  rev = "e5315b693303ce71b936a6cf5a98a5da3549457d";
+  # v0.13.9 + 45 commits (main, 2026-12-09)
+  version = "0.13.9-unstable-2026-12-09";
+  rev = "e8eb0225e2cdd866612eb49828a89d47fe89adf2";
   electron = electron_43;
 
   src = fetchFromGitHub {
     owner = "pblsketch";
     repo = "ieumoffice";
     inherit rev;
-    hash = "sha256-RtF9G4MxrEt9vPBLKQGXU3RPbxex9KkdXuMsSkHxFHs=";
+    hash = "sha256-Uqgjawki292bhZb8HeO+kC8Tb8QUVWBpDLgrFAWRjL4=";
   };
 
   # --- pinned inputs (must match the upstream tree at `version`) -----------
@@ -177,7 +177,7 @@ let
     npmDeps = fetchNpmDeps {
       name = "ieumoffice-${version}-npm-deps";
       inherit src;
-      hash = "sha256-PxWjt1CMyutjJ4lvDWq7Hc/XrHROGNLEJhgK8dMHU8o=";
+      hash = "sha256-gQfhCWIVYryfX30f2448LoXkeKxI4c0G/ofKl6emTso=";
     };
     makeCacheWritable = true;
 
