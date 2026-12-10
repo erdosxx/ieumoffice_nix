@@ -26,6 +26,7 @@
   libsecret,
   libuuid,
   libva,
+  libxcrypt-legacy,
   libxkbcommon,
   nspr,
   nss,
@@ -79,7 +80,7 @@ assert
   ];
 
 let
-  version = "0.13.7";
+  version = "0.13.9";
 
   # libraries Electron/Chromium dlopen at run time (not in DT_NEEDED)
   runtimeLibs = [
@@ -100,7 +101,7 @@ let
 
     src = fetchurl {
       url = "https://github.com/pblsketch/ieumoffice/releases/download/v${version}/ieumoffice_${version}_amd64.deb";
-      hash = "sha256-Onz7PzPXwqwlt+/Pw5edaYFkcQnzBFU//NADEVcPV6U=";
+      hash = "sha256-lVP3VS3j9KQ5lzdsV+1d+HYcI5PpzuQo3jSuPfZMh0E=";
     };
 
     nativeBuildInputs = [
@@ -124,6 +125,8 @@ let
       libdrm
       libgbm
       libuuid
+      # libcrypt.so.1 for the bundled Python's _crypt module (resources/python, since 0.13.9)
+      libxcrypt-legacy
       nspr
       nss
       pango
