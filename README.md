@@ -17,9 +17,9 @@ nix run github:erdosxx/ieumoffice_nix#ieumoffice-bin     # from the release .deb
 
 | Package | Upstream |
 | --- | --- |
-| `ieumoffice` (source) | `main` at [`e5315b6`](https://github.com/pblsketch/ieumoffice/commit/e5315b693303ce71b936a6cf5a98a5da3549457d) (v0.13.7 + 95 commits), version `0.13.7-unstable-2026-12-07` |
-| `ieumoffice-bin` (deb) | release [v0.13.7](https://github.com/pblsketch/ieumoffice/releases/tag/v0.13.7) |
-| `rhwp-core`, `rhwp-cli` | rhwp 0.9.1 + the source build's `vendor/rhwp-core` patches (63, `0.9.1-ieum.49`) + `rhwp/patches` (1) |
+| `ieumoffice` (source) | `main` at [`57c43cf`](https://github.com/pblsketch/ieumoffice/commit/57c43cf9252c953ee7a3652d43bcf144b50cd2cc) (v0.14.4 + 1135 commits), version `0.14.4-unstable-2026-12-29` |
+| `ieumoffice-bin` (deb) | release [v0.14.4](https://github.com/pblsketch/ieumoffice/releases/tag/v0.14.4) |
+| `rhwp-core`, `rhwp-cli` | rhwp 0.9.3 + the source build's `vendor/rhwp-core` patches (97, `0.9.3-ieum.63`) + `rhwp/patches` (1) |
 
 ## Outputs
 
@@ -131,16 +131,19 @@ inputs.ieumoffice.packages.${system}.default.override { uiLanguage = "ko"; }
 IeumOffice ships the rhwp HWP/HWPX engine prebuilt as `vendor/rhwp-core/rhwp_bg.wasm`.
 `rhwp-core.nix` rebuilds it so engine bugs can be fixed here. The rebuilt engine
 replaces the shipped one only while `rhwp/patches/` has patches. It has one
-(native font loading performance, see below), so both packages run the
-rebuilt engine. For the deb (`0.9.1-ieum.48`) the rebuilt `rhwp.d.ts` is a
-strict superset (nothing removed or changed) and the wasm imports are the same
-163, so the deb's `rhwp.js` glue still matches.
+(native font loading performance, see below), so the source package runs the
+rebuilt engine. The deb keeps its own engine for now: v0.14.4 ships
+`0.9.1-ieum.59` (rhwp 0.9.1), and the rebuilt 0.9.3 engine imports six functions
+that the deb's `rhwp.js` glue does not provide. `flake.nix` swaps the deb's
+engine only when both are built from the same rhwp version (`debRhwpVersion`).
 
-- Source: rhwp 0.9.1 from crates.io. Its `src/` and `build.rs` are
-  byte-identical, file by file, to the tag IeumOffice pins (`981ce66`).
-  `rhwp/Cargo.lock` is the crate's own lock. No IeumOffice patch touches the
-  vendored PDF backend anymore (0044/0049 were dropped in `0.9.1-ieum.*`), so
-  it comes from crates.io (`rhwp-pdf-import-backend 0.3.78-rhwp.2`) as locked.
+- Source: rhwp 0.9.3 from crates.io. Its `src/` and `build.rs` are
+  byte-identical, file by file, to the tag IeumOffice pins (`d29161a`).
+  Two IeumOffice patches change workspace crates that the crate takes from
+  crates.io: 0094 (`crates/rhwp-password-crypto`) and 0106
+  (`vendor/rhwp-pdf-import-backend`). Those two come from the tag (sparse
+  fetch) through `[patch.crates-io]`. `rhwp/Cargo.lock` is the crate's own
+  lock without the registry source and checksum of these two.
 - Patches: IeumOffice's own patches (`vendor/rhwp-core/patches`, in the order of
   its `package.json`), then `rhwp/patches/*.patch` in name order (the
   directory may be absent).
@@ -151,14 +154,15 @@ strict superset (nothing removed or changed) and the wasm imports are the same
   `wasm-bindgen --target web` (0.2.127, as locked), then `wasm-opt -O`. This is
   the same as upstream's `wasm-pack build --target web --release`.
 - The generated `rhwp.js` glue is byte-identical to IeumOffice's, and the wasm
-  import/export interface is identical (checked again at `e5315b6`; the
+  import/export interface is identical (checked again at `57c43cf`; the
   typings differ only in declaration order). With local patches, the source
   package copies the engine into `vendor/rhwp-core`, and the deb package swaps
   its two `rhwp_bg.wasm` copies.
 - The deb (a release) and the source build (a commit) can carry different
-  `vendor/rhwp-core` patch sets: v0.13.7 ships `0.9.1-ieum.48`,
-  `e5315b6` has `0.9.1-ieum.49` (63 patches). Before swapping the deb's engine, check
-  that the rebuilt `rhwp.d.ts` matches the deb's engine interface.
+  `vendor/rhwp-core` patch sets: v0.14.4 ships `0.9.1-ieum.59` (79 patches),
+  `57c43cf` has `0.9.3-ieum.63` (97 patches). Before swapping the deb's engine
+  (`debRhwpVersion` in `flake.nix`), check that the rebuilt engine matches the
+  deb's engine interface (wasm imports and exports).
 - Rendering with the rebuilt engine without our patches is identical to the
   official build. The only differences in a 48-document comparison were
   IeumOffice's own run-to-run noise, which also appears official-vs-official.
@@ -187,7 +191,7 @@ nix build .#rhwp-cli          # or: nix profile install .#rhwp-cli
   `export-kitty`. skia-bindings would download rust-skia's prebuilt
   binaries, which the sandbox forbids, so Skia is compiled from source (as in
   nixpkgs' neovide): `rhwp/skia.nix` provides `SKIA_SOURCE_DIR` (rust-skia/skia
-  `m157.2`, the tag skia-bindings 0.157.0 pins, plus the externals from
+  `m158.4`, the tag skia-bindings 0.158.0 pins, plus the externals from
   `rhwp/skia-externals.json`). When skia-bindings is bumped, update the tag
   and the externals (from skia's `DEPS`).
 - `rhwp-cli.override { withSkia = false; }` builds the default features only.

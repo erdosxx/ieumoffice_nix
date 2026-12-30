@@ -5,6 +5,7 @@
 #   - rhwp-studio (sparse checkout of edwardkim/rhwp at the pinned commit)
 #   - libhangul's hanja.txt
 #   - draw.io's draw.war
+#   - the speech kit of voice notes (npm packages + the voice detector model)
 {
   lib,
   symlinkJoin,
@@ -19,6 +20,10 @@
   electron_43,
   makeShellWrapper,
   wrapGAppsHook3,
+  autoPatchelfHook,
+  cmake,
+  pkg-config,
+  alsa-lib,
   gtk3,
   gsettings-desktop-schemas,
   libGL,
@@ -69,24 +74,24 @@ assert
   ];
 
 let
-  # v0.13.9 + 45 commits (main, 2026-12-09)
-  version = "0.13.9-unstable-2026-12-09";
-  rev = "e8eb0225e2cdd866612eb49828a89d47fe89adf2";
+  # v0.14.4 + 1135 commits (main, 2026-12-29)
+  version = "0.14.4-unstable-2026-12-29";
+  rev = "57c43cf9252c953ee7a3652d43bcf144b50cd2cc";
   electron = electron_43;
 
   src = fetchFromGitHub {
     owner = "pblsketch";
     repo = "ieumoffice";
     inherit rev;
-    hash = "sha256-Uqgjawki292bhZb8HeO+kC8Tb8QUVWBpDLgrFAWRjL4=";
+    hash = "sha256-JjaroSvZjz4fCqSgDvsYIZDqzlRFcBRRNLuIX7R7XSo=";
   };
 
   # --- pinned inputs (must match the upstream tree at `version`) -----------
   # vendor/rhwp-core/package.json -> rhwp.tag / rhwp.commit
-  rhwpTag = "v0.9.1";
+  rhwpTag = "v0.9.3";
   rhwpStudio = fetchgit {
     url = "https://github.com/edwardkim/rhwp.git";
-    rev = "981ce66b4183b13c1a3b5907e04a8969c8c42034";
+    rev = "d29161a12171a8dab4982089752b25414fd2bd4f";
     # SPARSE_PATTERNS in apps/hwp/scripts/build-studio.mjs (skips GBs of samples)
     sparseCheckout = [
       "/LICENSE"
@@ -97,12 +102,13 @@ let
       "!/rhwp-studio/public/fonts"
       "!/rhwp-studio/public/samples"
       "/npm/hwpctrl-ocx/src/"
+      "/npm/editor/"
       "/rhwp-shared/"
       "/assets/fonts/enclosed-pua-metrics.json"
       "/src/renderer/square_gradient.sksl"
     ];
     nonConeMode = true;
-    hash = "sha256-klL83VvNu6NJocBx0IWE+uriCsZoMMAzt82DD+NGd7U=";
+    hash = "sha256-5xMmmstJIhpubYk0jOUsiFgOmpVsHRXU8YvXR25pDzM=";
   };
 
   # apps/hwp/scripts/hanja-dict.mjs -> HANJA_COMMIT
@@ -117,6 +123,32 @@ let
   drawWar = fetchurl {
     url = "https://github.com/jgraph/drawio/releases/download/${drawioVersion}/draw.war";
     sha256 = "31afc82b7920c409d0591f6126ccb6c377d7800e7f11ab324f88bdf1e4249ce7";
+  };
+
+  # vendor/speech-kit/kit.json: common + platforms.linux-x64 + detector, as
+  # vendor/speech-kit/prepare.mjs caches them (<name with / as ->-<version>.tgz)
+  speechKit = {
+    "transcribe-cpp-0.6.0.tgz" = fetchurl {
+      url = "https://registry.npmjs.org/transcribe-cpp/-/transcribe-cpp-0.6.0.tgz";
+      hash = "sha512-tWm0W3i+Z6momq8xEV303TdD2tUCfg7OCeZBZ/C3X/8YmQVE7ncjYkwFtYNAuigrT7/uOQQp7NP5A76VKZn0HQ==";
+    };
+    "koffi-3.5.1.tgz" = fetchurl {
+      url = "https://registry.npmjs.org/koffi/-/koffi-3.5.1.tgz";
+      hash = "sha512-pCmXjnf0KQWd0b6mUwQiN0Rgf5DBqKiCDHa/zxNDFuQIOTg42GZPSXNohER/kvwZNFKxLXmFZz4Frv74VsYOkg==";
+    };
+    "@transcribe-cpp-linux-x64-cpu-vulkan-0.6.0.tgz" = fetchurl {
+      url = "https://registry.npmjs.org/@transcribe-cpp/linux-x64-cpu-vulkan/-/linux-x64-cpu-vulkan-0.6.0.tgz";
+      hash = "sha512-e263U+LEvahKQS907B+/gKymIQf0Znl8VzkD2VpJlkzYCj1W6dIkzr7qZcoy/EmKgmEg2g0xqapTZ0OrudIbUA==";
+    };
+    "@koromix-koffi-linux-x64-3.5.1.tgz" = fetchurl {
+      url = "https://registry.npmjs.org/@koromix/koffi-linux-x64/-/koffi-linux-x64-3.5.1.tgz";
+      hash = "sha512-JgonkVeXsic592tPyo7SWPouzxYRUi3dwHZwa7YY+Vkji1IYhz5CtmRzu8OP2wEINinPi1LtNDsvpa0y+a8MwA==";
+    };
+    # the detector (a .gguf, cached under the same naming scheme)
+    "silero-vad-6.2.tgz" = fetchurl {
+      url = "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/a9b2d61c20ae4ddf3644edb34969e8185a485448/silero-vad-v6.2-F32.gguf";
+      hash = "sha256-DYcagAxCD91dGxejrqQpbRw5YI8P9KkpXrdkV+sciOY=";
+    };
   };
 
   # patched rhwp source shared by the wasm engine and the native CLI
@@ -154,6 +186,22 @@ let
     doCheck = false;
   };
 
+  # voice notes: recorder and tool (packages/voice-recorder, `tools/prepare-voice.mjs`),
+  # shipped as resources/native/ieum-voice-{recorder,tool}; libopus is built with CMake
+  voice-programs = rustPlatform.buildRustPackage {
+    pname = "ieumoffice-voice-programs";
+    inherit version src;
+    sourceRoot = "${src.name}/packages/voice-recorder/native";
+    cargoHash = "sha256-fiDLB2cOAhR39o0TLReZq2P031fCr3vav2AAOmXigZM=";
+    nativeBuildInputs = [
+      cmake
+      pkg-config
+    ];
+    dontUseCmakeConfigure = true;
+    buildInputs = [ alsa-lib ];
+    doCheck = false;
+  };
+
   # libraries Electron/Chromium dlopen at run time
   runtimeLibs = [
     libGL
@@ -177,7 +225,7 @@ let
     npmDeps = fetchNpmDeps {
       name = "ieumoffice-${version}-npm-deps";
       inherit src;
-      hash = "sha256-gQfhCWIVYryfX30f2448LoXkeKxI4c0G/ofKl6emTso=";
+      hash = "sha256-5c99Gep5U1H0ZO+Wncpua34O5ox30SmffE7aS0WrMXs=";
     };
     makeCacheWritable = true;
 
@@ -190,12 +238,17 @@ let
       jq
       makeShellWrapper
       wrapGAppsHook3
+      autoPatchelfHook
     ];
     buildInputs = [
       gtk3
       gsettings-desktop-schemas
+      # for the prebuilt speech engine (resources/speech/kit)
+      stdenv.cc.cc.lib
     ];
     dontWrapGApps = true;
+    # only the prebuilt speech engine is patched (postFixup)
+    dontAutoPatchelf = true;
 
     postPatch = ''
           # the root postinstall downloads Electron; nixpkgs' Electron is used instead
@@ -254,6 +307,19 @@ let
       mkdir -p packages/file-parse/native/parse-sidecar/target/release
       cp ${parse-sidecar}/bin/ieum-parse-sidecar packages/file-parse/native/parse-sidecar/target/release/
 
+      mkdir -p packages/voice-recorder/native/target/release
+      cp ${voice-programs}/bin/ieum-voice-{recorder,tool} packages/voice-recorder/native/target/release/
+
+      # speech kit of voice notes: prepare.mjs unpacks the prefetched packages and
+      # loads the (prebuilt) engine once to check it
+      mkdir -p vendor/speech-kit/.cache
+      ${lib.concatStrings (
+        lib.mapAttrsToList (name: file: ''
+          cp ${file} vendor/speech-kit/.cache/${name}
+        '') speechKit
+      )}
+      LD_LIBRARY_PATH=${lib.makeLibraryPath [ stdenv.cc.cc.lib ]} node vendor/speech-kit/prepare.mjs
+
       mkdir -p vendor/drawio/.cache/${drawioVersion}
       cp ${drawWar} vendor/drawio/.cache/${drawioVersion}/draw.war
 
@@ -287,6 +353,8 @@ let
       mkdir -p $out/opt $out/bin
       cp -r apps/shell/release/linux-unpacked $app
       rm -f $app/chrome-sandbox $app/resources/app-update.yml $app/resources/default_app.asar
+      # musl build of koffi in the speech kit; the glibc one is used
+      rm -rf $app/resources/speech/kit/linux-x64/node_modules/@koromix/koffi-linux-x64/musl_x64
 
       # icons, desktop entry, MIME types, "new document" templates
       for s in 16 32 48 64 128 256 512; do
@@ -305,6 +373,8 @@ let
 
     postFixup = ''
       app=$out/opt/IeumOffice
+      autoPatchelf $app/resources/speech
+
       # Wrapped in place: the bundled CLI (resources/cli/ieumoffice) and the app's
       # headless export start ../../ieumoffice directly, so they need the env too.
       #
@@ -336,6 +406,8 @@ let
         rhwpCli
         xlsx-sidecar
         parse-sidecar
+        voice-programs
+        speechKit
         rhwpStudio
         hanja
         drawWar

@@ -18,6 +18,7 @@
   fontconfig,
   freetype,
   removeReferencesTo,
+  aws-lc,
   # patched rhwp source (./rhwp/source.nix)
   rhwpSrc,
   # cargo feature native-skia (false = default features only, no Skia)
@@ -68,7 +69,12 @@ rustPlatform.buildRustPackage.override { stdenv = clangStdenv; } {
     removeReferencesTo
   ];
 
-  buildInputs = lib.optionals withSkia [
+  buildInputs = [
+    # aws-lc-sys (rustls, for ureq: the default native-webfont-download
+    # feature, since rhwp 0.9.3); nixpkgs' cargo hook sets AWS_LC_SYS_USE_SYSTEM
+    aws-lc
+  ]
+  ++ lib.optionals withSkia [
     fontconfig
     freetype
     rustPlatform.bindgenHook

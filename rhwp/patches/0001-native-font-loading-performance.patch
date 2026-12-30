@@ -1,8 +1,8 @@
 diff --git a/src/renderer/font_environment.rs b/src/renderer/font_environment.rs
-index bddc690..e40b1c2 100644
+index da41db4..46902ee 100644
 --- a/src/renderer/font_environment.rs
 +++ b/src/renderer/font_environment.rs
-@@ -629,7 +629,6 @@ impl FontEnvironment {
+@@ -768,7 +768,6 @@ impl FontEnvironment {
          doc_info: &crate::model::document::DocInfo,
          font_paths: &[std::path::PathBuf],
      ) -> Result<Option<Self>, HwpError> {
@@ -10,7 +10,7 @@ index bddc690..e40b1c2 100644
          // 문서의 TTF/HFT 지정과 관계없이 실제 설치 프로그램 형식을 확인한다.
          // TTF로 기록된 원본 face가 OTF/TTC로 설치된 경우도 같은 조회 경로다.
          let needs_primary_program_identity = doc_info
-@@ -712,20 +711,14 @@ impl FontEnvironment {
+@@ -851,20 +850,14 @@ impl FontEnvironment {
                          Some(b"\0\x01\0\0" | b"true")
                      );
                      let open_type_cff = bytes.get(offset..offset.checked_add(4)?) == Some(b"OTTO");
@@ -34,10 +34,10 @@ index bddc690..e40b1c2 100644
                  })?
              },
 diff --git a/src/renderer/mod.rs b/src/renderer/mod.rs
-index 2bb7e0f..02914c9 100644
+index b42c72d..5b4fe76 100644
 --- a/src/renderer/mod.rs
 +++ b/src/renderer/mod.rs
-@@ -77,6 +77,7 @@ pub(crate) mod note_marker;
+@@ -79,6 +79,7 @@ pub(crate) mod note_marker;
  pub(crate) mod note_separator;
  pub(crate) mod object_alignment;
  pub mod page_layout;
@@ -46,13 +46,13 @@ index 2bb7e0f..02914c9 100644
  pub mod pagination;
  pub(crate) mod paint_order;
 diff --git a/src/renderer/native_pua_fonts.rs b/src/renderer/native_pua_fonts.rs
-index 101ac45..a7dc2dd 100644
+index f395601..117150e 100644
 --- a/src/renderer/native_pua_fonts.rs
 +++ b/src/renderer/native_pua_fonts.rs
-@@ -328,13 +328,12 @@ impl NativePuaFonts {
-             && !face.is_variable()
-             && face.tables().colr.is_none()
-             && face.tables().svg.is_none();
+@@ -522,13 +522,12 @@ impl NativePuaFonts {
+                 (width > 0).then(|| (character, f64::from(width) / f64::from(face.units_per_em())))
+             })
+             .collect();
 -        let source_digest: [u8; 32] = Sha256::digest(bytes).into();
 -        let source_face_index = face_index;
          // FontEnvironment의 Native 신원 생성과 같은 입력·collection face를 소비한다.
@@ -66,9 +66,9 @@ index 101ac45..a7dc2dd 100644
 +        let source_face_index = face_index;
 +        let selection_digest = program_digests.selection;
          let faux_bold = bold && !face.is_bold();
-         let verified_hft_bold_tracking = face.names().into_iter().any(|name| {
-             matches!(
-@@ -351,7 +350,11 @@ impl NativePuaFonts {
+         let verified_legacy_font_bold_tracking =
+             super::legacy_font_advances::tracking::has_verified_program_family(face.names());
+@@ -556,7 +555,11 @@ impl NativePuaFonts {
              Some(metrics) => (metrics, 0),
              None => (bytes, face_index),
          };
@@ -81,7 +81,7 @@ index 101ac45..a7dc2dd 100644
          let old = self
              .otf_programs
              .get(family)
-@@ -496,7 +499,7 @@ impl NativePuaFonts {
+@@ -705,7 +708,7 @@ impl NativePuaFonts {
              return Ok(removed);
          }
          let metric = NativePuaMetrics {
@@ -90,7 +90,7 @@ index 101ac45..a7dc2dd 100644
              face_index,
              advances,
          };
-@@ -589,7 +592,7 @@ impl NativePuaFonts {
+@@ -798,7 +801,7 @@ impl NativePuaFonts {
              return Ok(removed);
          };
          let metric = LiteralSpaceMetric {
@@ -100,7 +100,7 @@ index 101ac45..a7dc2dd 100644
              advance_em: f64::from(advance) / f64::from(face.units_per_em()),
          };
 diff --git a/src/renderer/native_webfonts.rs b/src/renderer/native_webfonts.rs
-index 2fe3068..3cd8b88 100644
+index 58cb13b..086419b 100644
 --- a/src/renderer/native_webfonts.rs
 +++ b/src/renderer/native_webfonts.rs
 @@ -275,11 +275,56 @@ pub fn decode_font(bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -338,25 +338,21 @@ index 0000000..749ecdd
 +    }
 +}
 diff --git a/src/renderer/skia/font_lookup.rs b/src/renderer/skia/font_lookup.rs
-index 20fd5a8..f34cdab 100644
+index 1d5c094..d941434 100644
 --- a/src/renderer/skia/font_lookup.rs
 +++ b/src/renderer/skia/font_lookup.rs
-@@ -1,6 +1,10 @@
+@@ -1,5 +1,7 @@
  use std::cell::RefCell;
  use std::collections::{HashMap, HashSet};
--use std::sync::{Arc, OnceLock};
 +#[cfg(target_os = "linux")]
 +use std::sync::Mutex;
-+#[cfg(not(target_os = "linux"))]
-+use std::sync::OnceLock;
-+use std::sync::Arc;
+ use std::sync::{Arc, OnceLock};
  
  use skia_safe::{FontMgr, FontStyle, Typeface};
- 
-@@ -13,6 +17,10 @@ use crate::renderer::{
- #[derive(Clone, Default)]
+@@ -15,6 +17,10 @@ use crate::renderer::{
  pub(super) struct SystemFontFamilies {
-     names: HashSet<String>,
+     names: Arc<HashSet<String>>,
+     preferred_truetype: RefCell<HashMap<FontLookupKey, Option<Typeface>>>,
 +    /// Linux: 요청한 PostScript 이름별 조회 결과(fontconfig로 그 이름만 찾는다).
 +    #[cfg(target_os = "linux")]
 +    postscript_faces: Arc<Mutex<HashMap<String, Option<Typeface>>>>,
@@ -364,7 +360,17 @@ index 20fd5a8..f34cdab 100644
      postscript_faces: Arc<OnceLock<HashMap<String, Typeface>>>,
  }
  
-@@ -28,23 +36,53 @@ impl SystemFontFamilies {
+@@ -57,8 +63,7 @@ impl SystemFontFamilies {
+         if let Some(face) = self.preferred_truetype.borrow().get(&key) {
+             return face.clone();
+         }
+-        let selected = font_mgr
+-            .match_family_style(family, style)
++        let selected = os_family_style_match(font_mgr, family, style)
+             .filter(|face| !is_placeholder_typeface(face) && typeface_is_truetype(face))
+             .or_else(|| {
+                 matching_system_programs(font_mgr, family, style)
+@@ -84,23 +89,53 @@ impl SystemFontFamilies {
              return None;
          }
          // family와 다른 식별자다. FULL_NAME이나 추측한 접미사를 색인하지 않는다.
@@ -432,16 +438,7 @@ index 20fd5a8..f34cdab 100644
      }
  }
  
-@@ -304,7 +342,7 @@ fn typeface_candidates_for_families_for_source(
-                 // 명시 TrueType 원본은 OS가 선택한 같은 스타일의 face도 확인한다.
-                 // 명시 TTF에서는 먼저 OS 원래 선택을 확인하고, 그것이 CFF이면
-                 // 같은 스타일의 설치 TTF를 찾는다. 없는 경우 기존 사다리를 유지한다.
--                let original = font_mgr.match_family_style(family, style);
-+                let original = os_family_style_match(font_mgr, family, style);
-                 let ttf = original
-                     .filter(|face| !is_placeholder_typeface(face) && typeface_is_truetype(face))
-                     .or_else(|| {
-@@ -521,6 +559,9 @@ thread_local! {
+@@ -768,6 +803,9 @@ thread_local! {
          RefCell::new(HashMap::new());
      static SYSTEM_PROGRAM_CANDIDATES: RefCell<HashMap<FontLookupKey, Vec<Typeface>>> =
          RefCell::new(HashMap::new());
@@ -451,7 +448,7 @@ index 20fd5a8..f34cdab 100644
      static LEGACY_TYPEFACE_CACHE: RefCell<HashMap<FontStyleCacheKey, Option<Typeface>>> =
          RefCell::new(HashMap::new());
  }
-@@ -583,6 +624,26 @@ fn typeface_program_order(face: &Typeface) -> u8 {
+@@ -836,6 +874,26 @@ fn typeface_program_order(face: &Typeface) -> u8 {
      })
  }
  
@@ -478,7 +475,7 @@ index 20fd5a8..f34cdab 100644
  fn matching_system_programs(font_mgr: &FontMgr, family: &str, style: FontStyle) -> Vec<Typeface> {
      let key = FontLookupKey {
          family: family.to_owned(),
-@@ -616,6 +677,102 @@ fn matching_system_programs(font_mgr: &FontMgr, family: &str, style: FontStyle)
+@@ -867,6 +925,102 @@ fn matching_system_programs(font_mgr: &FontMgr, family: &str, style: FontStyle)
      })
  }
  
@@ -579,9 +576,23 @@ index 20fd5a8..f34cdab 100644
 +}
 +
  pub(super) fn collect_system_families(font_mgr: &FontMgr) -> SystemFontFamilies {
-     SystemFontFamilies {
-         names: font_mgr.family_names().collect(),
-@@ -790,6 +947,7 @@ mod tests {
+     // Only the default manager calls this function. Share its installed-name
+     // snapshot, keeping host-provided fonts and mutable matches renderer-local.
+@@ -1020,6 +1174,13 @@ mod tests {
+                 .all(|key| key.family.len() <= MAX_CACHED_FAMILY_BYTES));
+         });
+         // 사양상 ID 6일 수 없는 요청은 실제 시스템 색인을 시작하지 않는다.
++        #[cfg(target_os = "linux")]
++        assert!(system_families
++            .postscript_faces
++            .lock()
++            .unwrap()
++            .is_empty());
++        #[cfg(not(target_os = "linux"))]
+         assert!(system_families.postscript_faces.get().is_none());
+ 
+         // macOS의 LastResort는 비영(非零) gid를 반환하지만 문자의 실제
+@@ -1109,6 +1270,7 @@ mod tests {
                      *database.borrow_mut() = self.0.take();
                  });
                  SYSTEM_TYPEFACE_CACHE.with(|cache| cache.borrow_mut().clear());

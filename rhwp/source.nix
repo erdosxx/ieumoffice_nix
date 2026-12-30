@@ -1,4 +1,4 @@
-# rhwp source as IeumOffice builds it: rhwp 0.9.1 + IeumOffice's patches
+# rhwp source as IeumOffice builds it: rhwp 0.9.3 + IeumOffice's patches
 # (vendor/rhwp-core/patches, in the order of vendor/rhwp-core/package.json) +
 # our fixes in ./patches/*.patch, if any. Shared by ../rhwp-core.nix (wasm
 # engine) and ../rhwp-cli.nix (native command line tools), so both run the same
@@ -7,6 +7,7 @@
   lib,
   stdenvNoCC,
   fetchCrate,
+  fetchgit,
   git,
   jq,
   # IeumOffice source tree (provides vendor/rhwp-core/{patches,package.json})
@@ -26,19 +27,34 @@ let
     )
   );
 
-  version = "0.9.1";
-  # vendor/rhwp-core/package.json -> rhwp.commit (the v0.9.1 tag)
-  rhwpCommit = "981ce66b4183b13c1a3b5907e04a8969c8c42034";
+  version = "0.9.3";
+  # vendor/rhwp-core/package.json -> rhwp.commit (the v0.9.3 tag)
+  rhwpCommit = "d29161a12171a8dab4982089752b25414fd2bd4f";
 
   # The crates.io package is byte-identical to the tag's src/ and build.rs
-  # (verified file by file); ./Cargo.lock is the crate's own lock. IeumOffice's
-  # patches touch only src/ (and tests/, which the crate does not ship), so the
-  # vendored PDF backend comes from crates.io (rhwp-pdf-import-backend
-  # 0.3.78-rhwp.2) like the crate's lock says.
+  # (verified file by file); ./Cargo.lock is the crate's own lock, except for
+  # the two crates below. IeumOffice's patches touch src/, tests/ (which the
+  # crate does not ship) and two workspace crates that the crate depends on
+  # through crates.io: crates/rhwp-password-crypto (0094) and
+  # vendor/rhwp-pdf-import-backend (0106).
   crate = fetchCrate {
     pname = "rhwp";
     inherit version;
-    hash = "sha256-00v9RiB9agsgExthQH4LdBAieMz42BcVE2zJHtf6juU=";
+    hash = "sha256-Kvtf73lp+k46xB6iFYoQLwtKz7iHzSYHmLFeJ6Ajano=";
+  };
+
+  # The two patched workspace crates, from the tag (the repository itself is
+  # several GB: sparse fetch). Same versions as the crate's lock
+  # (rhwp-password-crypto 0.1.1, rhwp-pdf-import-backend 0.3.78-rhwp.2).
+  workspaceCrates = fetchgit {
+    url = "https://github.com/edwardkim/rhwp.git";
+    rev = rhwpCommit;
+    sparseCheckout = [
+      "/crates/rhwp-password-crypto/"
+      "/vendor/rhwp-pdf-import-backend/"
+    ];
+    nonConeMode = true;
+    hash = "sha256-QTncfjqeSuG0q8uA/ky/Cfo7kAzr2d+toeYnlHUlfNM=";
   };
 in
 stdenvNoCC.mkDerivation {
@@ -54,6 +70,21 @@ stdenvNoCC.mkDerivation {
   prePatch = ''
     cp ${./Cargo.lock} Cargo.lock
     chmod u+w Cargo.lock
+
+    mkdir -p crates vendor
+    cp -r ${workspaceCrates}/crates/rhwp-password-crypto crates/
+    cp -r ${workspaceCrates}/vendor/rhwp-pdf-import-backend vendor/
+    chmod -R u+w crates vendor
+    # The backend's sibling vendor crates are published on crates.io with the
+    # same locked versions; use those instead of the ../ paths of the monorepo.
+    sed -i '/^path = "\.\.\//d' vendor/rhwp-pdf-import-backend/Cargo.toml
+
+    cat >> Cargo.toml <<'EOF'
+
+    [patch.crates-io]
+    rhwp-password-crypto = { path = "crates/rhwp-password-crypto" }
+    rhwp-pdf-import-backend = { path = "vendor/rhwp-pdf-import-backend" }
+    EOF
   '';
 
   postPatch = ''
@@ -80,6 +111,7 @@ stdenvNoCC.mkDerivation {
   passthru = {
     inherit
       crate
+      workspaceCrates
       rhwpCommit
       withFixes
       localPatches

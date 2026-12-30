@@ -12,7 +12,18 @@
       # The deb ships IeumOffice's engine; swap it only for our fixes. The deb
       # (a release) and the source build (a commit) can carry different
       # vendor/rhwp-core patch sets: check rhwp.d.ts before enabling a swap.
-      debRhwpCore = ieumoffice: if ieumoffice.rhwpSrc.hasLocalPatches then ieumoffice.rhwpCore else null;
+      #
+      # rhwp version of the engine in the deb (vendor/rhwp-core/package.json at
+      # the release tag). The rebuilt engine is only a drop-in when it is built
+      # from the same rhwp version: v0.14.4 ships 0.9.1-ieum.59, and the 0.9.3
+      # engine of the source build imports functions that deb's glue lacks.
+      debRhwpVersion = "0.9.1";
+      debRhwpCore =
+        ieumoffice:
+        if ieumoffice.rhwpSrc.hasLocalPatches && ieumoffice.rhwpSrc.version == debRhwpVersion then
+          ieumoffice.rhwpCore
+        else
+          null;
     in
     {
       packages.${system} = {
