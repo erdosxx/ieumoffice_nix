@@ -17,8 +17,8 @@ nix run github:erdosxx/ieumoffice_nix#ieumoffice-bin     # from the release .deb
 
 | Package | Upstream |
 | --- | --- |
-| `ieumoffice` (source) | `main` at [`57c43cf`](https://github.com/pblsketch/ieumoffice/commit/57c43cf9252c953ee7a3652d43bcf144b50cd2cc) (v0.14.4 + 1135 commits), version `0.14.4-unstable-2026-12-29` |
-| `ieumoffice-bin` (deb) | release [v0.14.4](https://github.com/pblsketch/ieumoffice/releases/tag/v0.14.4) |
+| `ieumoffice` (source) | `main` at [`bfc9f40`](https://github.com/pblsketch/ieumoffice/commit/bfc9f40324ee8a20683c8359fa4fffe3a70619fc) (v0.14.5 + 2 commits), version `0.14.5-unstable-2026-12-30` |
+| `ieumoffice-bin` (deb) | release [v0.14.5](https://github.com/pblsketch/ieumoffice/releases/tag/v0.14.5) |
 | `rhwp-core`, `rhwp-cli` | rhwp 0.9.3 + the source build's `vendor/rhwp-core` patches (97, `0.9.3-ieum.63`) + `rhwp/patches` (1) |
 
 ## Outputs
@@ -131,11 +131,11 @@ inputs.ieumoffice.packages.${system}.default.override { uiLanguage = "ko"; }
 IeumOffice ships the rhwp HWP/HWPX engine prebuilt as `vendor/rhwp-core/rhwp_bg.wasm`.
 `rhwp-core.nix` rebuilds it so engine bugs can be fixed here. The rebuilt engine
 replaces the shipped one only while `rhwp/patches/` has patches. It has one
-(native font loading performance, see below), so the source package runs the
-rebuilt engine. The deb keeps its own engine for now: v0.14.4 ships
-`0.9.1-ieum.59` (rhwp 0.9.1), and the rebuilt 0.9.3 engine imports six functions
-that the deb's `rhwp.js` glue does not provide. `flake.nix` swaps the deb's
-engine only when both are built from the same rhwp version (`debRhwpVersion`).
+(native font loading performance, see below), so both packages run the rebuilt
+engine. `flake.nix` swaps the deb's engine only when both are built from the
+same rhwp version (`debRhwpVersion`): v0.14.5 ships `0.9.3-ieum.63`, the engine
+the source build has in `vendor/rhwp-core` (v0.14.4 still had rhwp 0.9.1 and
+kept its own).
 
 - Source: rhwp 0.9.3 from crates.io. Its `src/` and `build.rs` are
   byte-identical, file by file, to the tag IeumOffice pins (`d29161a`).
@@ -154,13 +154,13 @@ engine only when both are built from the same rhwp version (`debRhwpVersion`).
   `wasm-bindgen --target web` (0.2.127, as locked), then `wasm-opt -O`. This is
   the same as upstream's `wasm-pack build --target web --release`.
 - The generated `rhwp.js` glue is byte-identical to IeumOffice's, and the wasm
-  import/export interface is identical (checked again at `57c43cf`; the
+  import/export interface is identical (checked again at `bfc9f40`; the
   typings differ only in declaration order). With local patches, the source
   package copies the engine into `vendor/rhwp-core`, and the deb package swaps
   its two `rhwp_bg.wasm` copies.
 - The deb (a release) and the source build (a commit) can carry different
-  `vendor/rhwp-core` patch sets: v0.14.4 ships `0.9.1-ieum.59` (79 patches),
-  `57c43cf` has `0.9.3-ieum.63` (97 patches). Before swapping the deb's engine
+  `vendor/rhwp-core` patch sets (v0.14.4 had 79 patches on rhwp 0.9.1 against
+  97 on 0.9.3 at `57c43cf`; v0.14.5 and `bfc9f40` are the same). Before swapping the deb's engine
   (`debRhwpVersion` in `flake.nix`), check that the rebuilt engine matches the
   deb's engine interface (wasm imports and exports).
 - Rendering with the rebuilt engine without our patches is identical to the
