@@ -15,9 +15,9 @@
       #
       # rhwp version of the engine in the deb (vendor/rhwp-core/package.json at
       # the release tag). The rebuilt engine is only a drop-in when it is built
-      # from the same rhwp version: v0.14.4 ships 0.9.1-ieum.59, and the 0.9.3
-      # engine of the source build imports functions that deb's glue lacks.
-      debRhwpVersion = "0.9.1";
+      # from the same rhwp version. v0.14.5 ships 0.9.3-ieum.63, the same engine
+      # (same wasm sha256) as the source build's vendor/rhwp-core.
+      debRhwpVersion = "0.9.3";
       debRhwpCore =
         ieumoffice:
         if ieumoffice.rhwpSrc.hasLocalPatches && ieumoffice.rhwpSrc.version == debRhwpVersion then

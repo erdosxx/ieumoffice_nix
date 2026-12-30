@@ -80,7 +80,7 @@ assert
   ];
 
 let
-  version = "0.14.4";
+  version = "0.14.5";
 
   # libraries Electron/Chromium dlopen at run time (not in DT_NEEDED)
   runtimeLibs = [
@@ -101,7 +101,7 @@ let
 
     src = fetchurl {
       url = "https://github.com/pblsketch/ieumoffice/releases/download/v${version}/ieumoffice_${version}_amd64.deb";
-      hash = "sha256-GF/oyMIxAC9/XO7ts4qJU8zfH+pCXCCHQrpOEskNQA0=";
+      hash = "sha256-Qbr1xL02pZVmTc3+Tlgw5PF7ps9hY9YakjS4mvxoKic=";
     };
 
     nativeBuildInputs = [
