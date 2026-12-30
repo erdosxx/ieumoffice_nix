@@ -80,7 +80,7 @@ assert
   ];
 
 let
-  version = "0.13.9";
+  version = "0.14.4";
 
   # libraries Electron/Chromium dlopen at run time (not in DT_NEEDED)
   runtimeLibs = [
@@ -101,7 +101,7 @@ let
 
     src = fetchurl {
       url = "https://github.com/pblsketch/ieumoffice/releases/download/v${version}/ieumoffice_${version}_amd64.deb";
-      hash = "sha256-lVP3VS3j9KQ5lzdsV+1d+HYcI5PpzuQo3jSuPfZMh0E=";
+      hash = "sha256-GF/oyMIxAC9/XO7ts4qJU8zfH+pCXCCHQrpOEskNQA0=";
     };
 
     nativeBuildInputs = [
@@ -167,6 +167,9 @@ let
       rm -f $app/chrome-sandbox
       # Not a deb install anymore (the in-app updater is AppImage-only on Linux anyway).
       rm -f $app/resources/package-type $app/resources/app-update.yml $app/resources/apparmor-profile
+
+      # musl build of koffi in the speech kit (since 0.14.x); the glibc one is used
+      rm -rf $app/resources/speech/kit/linux-x64/node_modules/@koromix/koffi-linux-x64/musl_x64
 
       # On every launch the app symlinks its CLI launcher into /usr/local/bin or
       # ~/.local/bin. From the nix store that link would pin a store path and
