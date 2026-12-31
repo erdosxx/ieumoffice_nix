@@ -122,6 +122,12 @@ inputs.ieumoffice.packages.${system}.default.override { uiLanguage = "ko"; }
   pin a store path and shadow `bin/ieumoffice`. Use `ieumoffice-cli`, or
   `ln -s $(which ieumoffice-cli) ~/.local/bin/ieumoffice` if agent tools expect
   the `ieumoffice` name.
+- Sheets: `patches/0001-sheets-preload-system-memory-linux.patch` (the deb gets
+  the same edit in its bundles). Since v0.14.5 the Sheets preload calls
+  `process.getSystemMemoryInfo()` while it loads. In a sandboxed renderer on
+  Linux that throws (`/proc/meminfo` is hidden), the page gets no
+  `window.desktopApi`, and every workbook, new or opened, stays blank. The main
+  process passes `os.totalmem()` instead. Drop it once upstream has a fix.
 - The in-app updater is inactive. Upstream only enables it for AppImage on
   Linux, and the updater files are removed. Update by bumping this flake.
 - Wayland: set `NIXOS_OZONE_WL=1` to run natively on Wayland.

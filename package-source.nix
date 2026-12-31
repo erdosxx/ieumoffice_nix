@@ -229,6 +229,11 @@ let
     };
     makeCacheWritable = true;
 
+    patches = [
+      # Sheets on Linux: the preload died in the sandbox, so .xlsx tabs stayed blank
+      ./patches/0001-sheets-preload-system-memory-linux.patch
+    ];
+
     env = {
       ELECTRON_SKIP_BINARY_DOWNLOAD = "1";
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1";

@@ -178,6 +178,19 @@ let
       substituteInPlace asar-src/out/main/shell-main.js \
         --replace-fail 'const outcome = installCliLink({ launcher });' \
           'const outcome = process.resourcesPath.startsWith("/nix/store/") ? { status: "skipped (nix store)" } : installCliLink({ launcher });'
+
+      # Sheets on Linux, same fix as patches/0001-sheets-preload-system-memory-linux.patch:
+      # process.getSystemMemoryInfo() throws in the sandboxed preload, which left
+      # every .xlsx tab blank. The main process passes the size instead.
+      # (runtime$a is the Sheets module's runtime in this release's bundle.)
+      substituteInPlace asar-src/out/main/shell-main.js \
+        --replace-fail 'preload: runtime$a.preloadPath,' \
+          'preload: runtime$a.preloadPath, additionalArguments: ["--system-memory-bytes=" + require("node:os").totalmem()],'
+      grep -A12 '^function createSheetsView(' asar-src/out/main/shell-main.js | grep -q -e '--system-memory-bytes=' \
+        || { echo "Sheets view not patched: check the runtime variable name"; exit 1; }
+      substituteInPlace $app/resources/modules/sheets/preload/index.js \
+        --replace-fail 'systemMemoryBytes: process.getSystemMemoryInfo().total * 1024,' \
+          'systemMemoryBytes: (() => { try { return process.getSystemMemoryInfo().total * 1024; } catch { const p = "--system-memory-bytes="; return Number(process.argv.find((a) => a.startsWith(p))?.slice(p.length)) || void 0; } })(),'
       rm $app/resources/app.asar
       asar pack asar-src $app/resources/app.asar
       rm -rf asar-src

@@ -1,0 +1,119 @@
+From 20f8843eeeb83ab8fd13a6230460aabec116922b Mon Sep 17 00:00:00 2001
+From: Norel <norel.evoagile@gmail.com>
+Date: Thu, 31 Dec 2026 12:41:33 +0900
+Subject: [PATCH] fix(sheets): open and create workbooks on Linux again
+
+process.getSystemMemoryInfo() throws in a sandboxed renderer on Linux (it
+reads /proc/meminfo, which the sandbox hides). Since a2a088cc6 the Sheets
+preload called it unguarded at load, so window.desktopApi was never exposed
+and every workbook tab stayed blank. Pass os.totalmem() from the main process
+and use it when the call throws.
+---
+ apps/sheets/src/main/sheets-main.ts      |  4 ++++
+ apps/sheets/src/preload/index.ts         | 15 ++++++++++++++-
+ apps/sheets/src/shared/desktop-api.ts    |  2 +-
+ apps/sheets/tests/block-requests.test.ts | 12 ++++++++++++
+ 4 files changed, 31 insertions(+), 2 deletions(-)
+
+diff --git a/apps/sheets/src/main/sheets-main.ts b/apps/sheets/src/main/sheets-main.ts
+index 9a848ee2d..642eed56a 100644
+--- a/apps/sheets/src/main/sheets-main.ts
++++ b/apps/sheets/src/main/sheets-main.ts
+@@ -22,6 +22,7 @@ import {
+ } from 'node:fs/promises'
+ import { refreshCsvDigest } from './csv-digest'
+ import { createServer } from 'node:http'
++import { totalmem } from 'node:os'
+ import { basename, dirname, isAbsolute, join, resolve as resolvePath, extname } from 'node:path'
+ import { promisify } from 'node:util'
+ 
+@@ -3829,6 +3830,7 @@ export async function createSheetsWindow(
+     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const } : {}),
+     webPreferences: {
+       preload: runtime.preloadPath,
++      additionalArguments: [`--system-memory-bytes=${totalmem()}`],
+       contextIsolation: true,
+       nodeIntegration: false,
+       sandbox: true,
+@@ -3906,6 +3908,7 @@ export async function exportSheetsPdfHeadless(
+     height: 900,
+     webPreferences: {
+       preload: runtime.preloadPath,
++      additionalArguments: [`--system-memory-bytes=${totalmem()}`],
+       contextIsolation: true,
+       nodeIntegration: false,
+       sandbox: true,
+@@ -3951,6 +3954,7 @@ export function createSheetsView(
+   const view = new WebContentsView({
+     webPreferences: {
+       preload: runtime.preloadPath,
++      additionalArguments: [`--system-memory-bytes=${totalmem()}`],
+       contextIsolation: true,
+       nodeIntegration: false,
+       sandbox: true,
+diff --git a/apps/sheets/src/preload/index.ts b/apps/sheets/src/preload/index.ts
+index 20d4bd7d7..3b00ea6a5 100644
+--- a/apps/sheets/src/preload/index.ts
++++ b/apps/sheets/src/preload/index.ts
+@@ -154,8 +154,21 @@ const aiSubscription: SubscriptionApi = {
+   },
+ }
+ 
++const SYSTEM_MEMORY_SWITCH = '--system-memory-bytes='
++
++/** On Linux the sandbox keeps a page's process from reading /proc/meminfo and the
++ *  call throws, so the main process passes the size along as well */
++function systemMemoryBytes(): number | undefined {
++  try {
++    return process.getSystemMemoryInfo().total * 1024
++  } catch {
++    const passed = process.argv.find((arg) => arg.startsWith(SYSTEM_MEMORY_SWITCH))
++    return Number(passed?.slice(SYSTEM_MEMORY_SWITCH.length)) || undefined
++  }
++}
++
+ const desktopApi: DesktopApi = {
+-  systemMemoryBytes: process.getSystemMemoryInfo().total * 1024,
++  systemMemoryBytes: systemMemoryBytes(),
+   getLanguage: () => ipcRenderer.invoke('app:get-language'),
+   fontFamilyInfo: (families) => ipcRenderer.invoke('app:font-family-info', families),
+   openSourcePath: (path: string) => ipcRenderer.invoke('home:open-path', path),
+diff --git a/apps/sheets/src/shared/desktop-api.ts b/apps/sheets/src/shared/desktop-api.ts
+index 8a3e92734..afba6b271 100644
+--- a/apps/sheets/src/shared/desktop-api.ts
++++ b/apps/sheets/src/shared/desktop-api.ts
+@@ -3361,7 +3361,7 @@ export interface McpCommandResult {
+ export interface DesktopApi {
+   /** Memory of the computer: how much of a large workbook is kept loaded goes
+    *  by it. Absent where the host cannot tell (the phone app). */
+-  readonly systemMemoryBytes?: number
++  readonly systemMemoryBytes?: number | undefined
+   /** open any shell-routed document path (an AI answer's filenav citation) */
+   openSourcePath(path: string): Promise<void>
+   /** Korean name and Hangul coverage of the enumerated families (read from the font
+diff --git a/apps/sheets/tests/block-requests.test.ts b/apps/sheets/tests/block-requests.test.ts
+index 792da8e48..576ca6d44 100644
+--- a/apps/sheets/tests/block-requests.test.ts
++++ b/apps/sheets/tests/block-requests.test.ts
+@@ -72,6 +72,18 @@ describe('a block request', () => {
+   it('tells the page how much memory the computer has, in bytes', async () => {
+     expect((await desktopApi()).systemMemoryBytes).toBe(16 * 1024 ** 3)
+   })
++
++  it('goes by what the main process passes where the sandbox hides the memory (Linux)', async () => {
++    vi.resetModules()
++    const refuse = () => {
++      throw new Error('Unable to retrieve system memory information')
++    }
++    Object.assign(process, { getSystemMemoryInfo: refuse })
++    process.argv.push(`--system-memory-bytes=${8 * 1024 ** 3}`)
++    await import('../src/preload/index')
++    process.argv.pop()
++    expect((exposed['desktopApi'] as DesktopApi).systemMemoryBytes).toBe(8 * 1024 ** 3)
++  })
+ })
+ 
+ const EMPTY: WorkbookSaveRequest = {
+-- 
+2.56.1
+
