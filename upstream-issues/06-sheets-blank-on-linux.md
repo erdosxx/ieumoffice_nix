@@ -30,6 +30,6 @@ a2a088cc6부터 `apps/sheets/src/preload/index.ts`가 로드될 때 `process.get
 
 메인 프로세스가 `os.totalmem()`을 `additionalArguments`로 넘기고, preload는 `getSystemMemoryInfo()`가 실패하면 그 값을 씁니다. 두 빌드 모두 열기, 새로 만들기, 저장이 됩니다.
 
-패치(테스트 포함): https://github.com/erdosxx/ieumoffice_nix/blob/main/patches/0001-sheets-preload-system-memory-linux.patch
+패치(테스트 포함): https://github.com/erdosxx/ieumoffice_nix/blob/master/patches/0001-sheets-preload-system-memory-linux.patch
 
 원하시면 PR로 올리겠습니다.
