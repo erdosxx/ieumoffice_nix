@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+<mime-type type="application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+  <glob pattern="*.docx"/>
+    <comment>Word Document</comment>
+</mime-type>
+<mime-type type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+  <glob pattern="*.xlsx"/>
+    <comment>Excel Workbook</comment>
+</mime-type>
+<mime-type type="application/vnd.ms-excel.sheet.macroEnabled.12">
+  <glob pattern="*.xlsm"/>
+    
+</mime-type>
+<mime-type type="application/vnd.openxmlformats-officedocument.presentationml.presentation">
+  <glob pattern="*.pptx"/>
+    <comment>PowerPoint Presentation</comment>
+</mime-type>
+<mime-type type="application/vnd.ms-excel">
+  <glob pattern="*.xls"/>
+    
+</mime-type>
+<mime-type type="text/csv">
+  <glob pattern="*.csv"/>
+    
+</mime-type>
+<mime-type type="text/tab-separated-values">
+  <glob pattern="*.tsv"/>
+    
+</mime-type>
+<mime-type type="application/vnd.oasis.opendocument.spreadsheet">
+  <glob pattern="*.ods"/>
+    <comment>OpenDocument Spreadsheet</comment>
+</mime-type>
+<mime-type type="application/pdf">
+  <glob pattern="*.pdf"/>
+    
+</mime-type>
+<mime-type type="text/markdown">
+  <glob pattern="*.md"/>
+    
+</mime-type>
+<mime-type type="text/markdown">
+  <glob pattern="*.markdown"/>
+    
+</mime-type>
+<mime-type type="text/plain">
+  <glob pattern="*.txt"/>
+    <comment>Text Document</comment>
+</mime-type>
+<mime-type type="application/json">
+  <glob pattern="*.json"/>
+    <comment>JSON Document</comment>
+</mime-type>
+<mime-type type="text/html">
+  <glob pattern="*.html"/>
+    
+</mime-type>
+<mime-type type="text/html">
+  <glob pattern="*.htm"/>
+    
+</mime-type>
+<mime-type type="application/vnd.xmind.workbook">
+  <glob pattern="*.xmind"/>
+    <comment>Mind Map</comment>
+</mime-type>
+<mime-type type="application/x-hwp">
+  <glob pattern="*.hwp"/>
+    
+</mime-type>
+<mime-type type="application/hwp+zip">
+  <glob pattern="*.hwpx"/>
+    
+</mime-type>
+<mime-type type="application/epub+zip">
+  <glob pattern="*.epub"/>
+    <comment>EPUB Book</comment>
+</mime-type>
+<mime-type type="application/vnd.jgraph.mxfile">
+  <glob pattern="*.drawio"/>
+    <comment>Diagram</comment>
+</mime-type>
+<mime-type type="application/vnd.jgraph.mxfile">
+  <glob pattern="*.dio"/>
+    <comment>Diagram</comment>
+</mime-type>
+<mime-type type="application/vnd.ms-visio.drawing.main+xml">
+  <glob pattern="*.vsdx"/>
+    <comment>VSDX Drawing</comment>
+</mime-type>
+<mime-type type="application/vnd.ieumoffice.whiteboard+zip">
+  <glob pattern="*.whiteboard"/>
+    <comment>Whiteboard</comment>
+</mime-type>
+<mime-type type="application/vnd.excalidraw+json">
+  <glob pattern="*.excalidraw"/>
+    <comment>Excalidraw Drawing</comment>
+</mime-type>
+<mime-type type="image/png">
+  <glob pattern="*.png"/>
+    <comment>Image</comment>
+</mime-type>
+<mime-type type="image/jpeg">
+  <glob pattern="*.jpg"/>
+    <comment>Image</comment>
+</mime-type>
+<mime-type type="image/jpeg">
+  <glob pattern="*.jpeg"/>
+    <comment>Image</comment>
+</mime-type>
+<mime-type type="image/webp">
+  <glob pattern="*.webp"/>
+    <comment>Image</comment>
+</mime-type>
+<mime-type type="image/gif">
+  <glob pattern="*.gif"/>
+    <comment>Image</comment>
+</mime-type>
+<mime-type type="image/bmp">
+  <glob pattern="*.bmp"/>
+    <comment>Image</comment>
+</mime-type>
+<mime-type type="application/vnd.ieumoffice.voicenote+zip">
+  <glob pattern="*.voicenote"/>
+    <comment>Voice Note</comment>
+</mime-type>
+</mime-info>

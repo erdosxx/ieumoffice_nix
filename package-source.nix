@@ -363,6 +363,9 @@ let
       done
       install -Dm644 ${./ieumoffice.desktop} $out/share/applications/ieumoffice.desktop
       substituteInPlace $out/share/applications/ieumoffice.desktop --subst-var out
+      # electron-builder writes this only into the deb (--dir builds none). Copy of
+      # the deb's, minus the generic <icon> lines (see package-bin.nix).
+      install -Dm644 ${./ieumoffice.xml} $out/share/mime/packages/ieumoffice.xml
       mkdir -p $out/share/templates
       cp $app/resources/shell-new/blank.docx "$out/share/templates/IeumOffice Document.docx"
       cp $app/resources/shell-new/blank.xlsx "$out/share/templates/IeumOffice Spreadsheet.xlsx"
